@@ -1,0 +1,67 @@
+name: HCRAF F3 P12R Main Dataset Interface Audit (v0.52.71)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SOURCE_SHA: 3be648c64614808b8161388ea0735880eb0c8526bd4989e47930a9c1eef8eebe
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+          architecture: x64
+      - name: Verify exact runtime and committed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYCODE'
+          import os,sys,platform,hashlib,zipfile,json,pathlib,subprocess
+          P=pathlib.Path
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          assert sys.version_info[:3]==(3,13,5) and platform.machine()=='x86_64' and platform.python_implementation()=='CPython'
+          assert platform.freedesktop_os_release()['VERSION_ID']=='24.04'
+          n='hcraf_stage1am_f3_p12r_main_integration_v05271_sources.zip';m='HCRAF_F3_P12R_MAIN_INTEGRATION_SOURCE_SHA256_v05271.json';b=P(n).read_bytes();assert hashlib.sha256(b).hexdigest()==os.environ['SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+n])
+          with zipfile.ZipFile(n) as z:
+              r=json.loads(z.read(m));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(r['files'])|{m}
+              assert all(r[k]==0 for k in ('authorized_simulations','authorized_model_fits','authorized_official_labels','authorized_heldout_rows'))
+              assert all(r[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized')) and r['Congestion'] is None and r['FutureCongestion'] is None
+              for k,h in r['files'].items():assert not P(k).is_absolute() and '..' not in P(k).parts and hashlib.sha256(z.read(k)).hexdigest()==h
+              z.extractall('integration_source')
+          print('PASS_SOURCE_AND_RUNTIME')
+          PYCODE
+      - name: Run prototype and guard tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s integration_source/hcraf/episode/scripts/p12r71 -v 2>&1 | tee unit_tests.log
+      - name: Verify exact official receipt and map legacy interfaces
+        run: python integration_source/hcraf/episode/scripts/p12r71/integration_audit.py --review review.zip --out integration_result --download
+      - name: Verify scientific fences
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYCODE'
+          import json,pathlib,hashlib
+          p=pathlib.Path('integration_result');r=json.loads((p/'INTEGRATION_RECEIPT.json').read_text())
+          assert r['status']=='PASS_P12R71_INTERFACE_MAPPING_AND_PROTOTYPE_ONLY_RELEASE_BLOCKED' and r['confirmed_prior_gates']==26 and r['prior_NO_GO_preserved']
+          assert all(r[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized','scope_amendment_approved','main_dataset_integration_validated','main_224_run_campaign_authorized')) and r['Congestion'] is None and r['FutureCongestion'] is None
+          assert all(r[k]==0 for k in ('simulations','model_fits','official_labels','heldout_rows_read','new_dataset_rows')) and all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in r['files'].items())
+          print(r['status'])
+          PYCODE
+          cp unit_tests.log integration_result/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hcraf-f3-p12r-main-integration-v05271-run-${{ github.run_id }}
+          path: integration_result/
+          if-no-files-found: error
+          retention-days: 90
