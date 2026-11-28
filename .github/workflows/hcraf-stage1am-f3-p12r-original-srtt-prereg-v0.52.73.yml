@@ -1,0 +1,65 @@
+name: HCRAF F3 P12R Original SRTT Prospective Design Lock (v0.52.73)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-f3-p12r-original-srtt-prereg-v05273
+  cancel-in-progress: false
+jobs:
+  prereg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: eb4f5dabf85b74c71f2ba1fba331928f1e9036b5e3b6d3e9255b9fd5dc0de0ce
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+          architecture: x64
+      - name: Verify exact environment and committed design archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYCODE'
+          import sys,platform,os,pathlib,zipfile,hashlib,json,subprocess
+          assert sys.version_info[:3]==(3,13,5) and sys.implementation.name=='cpython' and platform.machine()=='x86_64'
+          assert platform.freedesktop_os_release()['VERSION_ID']=='24.04'
+          assert os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          P=pathlib.Path;name='hcraf_stage1am_f3_p12r_original_srtt_prereg_v05273_sources.zip';mn='HCRAF_F3_P12R_ORIGINAL_SRTT_PREREG_SOURCE_SHA256_v05273.json';b=P(name).read_bytes();assert hashlib.sha256(b).hexdigest()==os.environ['SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+name])
+          with zipfile.ZipFile(name) as z:
+              m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{mn}
+              assert all(v==0 for k,v in m.items() if k.endswith('_authorized') and type(v) is int)
+              assert all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized','scope_amendment_approved','main_dataset_integration_validated','main_224_run_campaign_authorized')) and m['Congestion'] is None and m['FutureCongestion'] is None
+              for k,h in m['files'].items():
+                  assert not P(k).is_absolute() and '..' not in P(k).parts and hashlib.sha256(z.read(k)).hexdigest()==h
+              z.extractall('prereg_source')
+          print('PASS_SOURCE_AND_RUNTIME')
+          PYCODE
+      - name: Test frozen arithmetic and matrix
+        run: python -m unittest discover -s prereg_source/hcraf/episode/scripts/p12r73 -v
+      - name: Verify official engineering parent and reserve new prospective namespace
+        run: python prereg_source/hcraf/episode/scripts/p12r73/preregister.py --cloud --download-dir prior72 --out prereg_result
+      - name: Verify design-only receipt and sealed files
+        run: |
+          python - <<'PYCODE'
+          import json,pathlib,hashlib
+          p=pathlib.Path('prereg_result');r=json.loads((p/'PREREG_RECEIPT.json').read_text());assert r['status']=='PASS_P12R73_ORIGINAL_SRTT_DESIGN_LOCK_ONLY_NO_EXECUTION'
+          assert r['development_cases']==120 and r['confirmation_cases']==360 and r['unique_schedules']==96 and r['parent']['case_file_hashes']==630 and r['history']['hits']==[]
+          assert r['simulations']==r['normalization_fits']==r['model_fits']==r['confirmation_scoring']==r['official_labels']==r['heldout_rows_read']==0
+          assert all(r[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized','scope_amendment_approved','main_dataset_integration_validated','main_224_run_campaign_authorized')) and r['Congestion'] is None and r['FutureCongestion'] is None
+          assert set(r['files'])=={'PLAN.json','LOCKED_MATRIX.json','LOCKED_SCHEDULE.json','ORIGIN.json'} and all(hashlib.sha256((p/n).read_bytes()).hexdigest()==h for n,h in r['files'].items())
+          print(r['status'])
+          PYCODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hcraf-f3-p12r-original-srtt-prereg-v05273-run-${{ github.run_id }}
+          path: prereg_result/
+          if-no-files-found: error
+          retention-days: 90
