@@ -1,0 +1,86 @@
+name: HCRAF F3 P12R Prospective Engineering Design (v0.52.79)
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-f3-p12r-prospective-design-v05279
+  cancel-in-progress: false
+jobs:
+  design:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_SHA: 161eb6b210522dfe4573869f21d6b7c503850d6f529f8ccf092aef3eaa39520b
+    steps:
+      - name: First dispatch on main only
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+          architecture: x64
+      - name: Authenticate design source and parent lineage
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,sys,zipfile
+          n='hcraf_stage1am_f3_p12r_prospective_design_v05279_sources.zip'
+          b=pathlib.Path(n).read_bytes()
+          assert sys.version_info[:3]==(3,13,5)
+          assert hashlib.sha256(b).hexdigest()==os.environ['SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+n])
+          subprocess.run(['git','merge-base','--is-ancestor','77f5262b4efd2149b32a8f81af7d7bf7f7e978f5','HEAD'],check=True)
+          with zipfile.ZipFile(n) as z:
+              m=json.loads(z.read('SOURCE_MANIFEST.json'))
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and m['schema']=='HCRAF_V05279_DESIGN_ONLY'
+              assert set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+              assert all(m[k]==0 for k in ('simulations_authorized','official_labels_authorized','heldout_rows_authorized','model_fits_authorized'))
+              for k,h in m['files'].items(): assert pathlib.PurePosixPath(k).name==k and hashlib.sha256(z.read(k)).hexdigest()==h
+              z.extractall('design_source')
+          PY
+      - name: Authenticate official v78 audit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46228172228" -o parent_run.json
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15296772137" -o parent_artifact.json
+          python - <<'PY'
+          import json
+          r=json.load(open('parent_run.json')); a=json.load(open('parent_artifact.json'))
+          assert r['id']==46228172228 and r['status']=='completed' and r['conclusion']=='success' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']=='77f5262b4efd2149b32a8f81af7d7bf7f7e978f5'
+          assert a['id']==15296772137 and not a['expired'] and a['name']=='hcraf-f3-p12r-original-matrix-scope-audit-v05278-run-46228172228' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==r['head_sha']
+          assert a['digest']=='sha256:f4f135dda964d5dd0677504ac2f8e5b9e3aac2e5978fef3b58fd38182f5a1fd7'
+          PY
+          curl --fail --silent --show-error --location -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15296772137/zip" -o parent.zip
+      - name: Standalone tracker and prospective matrix tests only
+        run: |
+          set -euo pipefail
+          mkdir -p design_result
+          python -m unittest discover -s design_source -v 2>&1 | tee design_result/unit_tests.log
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 design_source/test_tracker.cpp -o /tmp/tracker_test
+          /tmp/tracker_test | tee design_result/tracker_tests.log
+          python design_source/design.py --parent parent.zip --out design_result
+          python - <<'PY'
+          import json,hashlib,pathlib
+          p=pathlib.Path('design_result');r=json.loads((p/'DESIGN_RECEIPT.json').read_text())
+          assert r['status']=='PASS_P12R79_PROSPECTIVE_DESIGN_TRACKER_REFERENCE_ONLY_EXECUTION_BLOCKED'
+          assert r['scope_amendment_approved'] is True and r['Congestion'] is None and r['FutureCongestion'] is None
+          assert all(r[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','main_dataset_integration_validated','main_224_run_campaign_authorized','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized','native_integration_validated'))
+          assert all(r[k]==0 for k in ('new_simulations','official_labels','heldout_rows_read','model_fits','normalization_fits','eligible_proven_main_slots'))
+          for k,h in r['files'].items(): assert hashlib.sha256((p/k).read_bytes()).hexdigest()==h
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hcraf-f3-p12r-prospective-design-v05279-run-${{ github.run_id }}
+          path: design_result/
+          if-no-files-found: error
+          retention-days: 90
