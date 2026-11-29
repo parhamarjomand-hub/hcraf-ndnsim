@@ -1,0 +1,71 @@
+name: HCRAF F3 P12R Original SRTT Scoped Evidence Review (v0.52.76)
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-p12r76-review
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - name: Require main branch and first attempt
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_RUN_ATTEMPT" = 1
+        test "$GITHUB_RUN_NUMBER" = 1
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: 3.13.5
+        architecture: x64
+    - name: Authenticate committed historical and review archives
+      shell: bash
+      run: |
+        set -euo pipefail
+        python - <<'PYCODE'
+        PARENT='3b0aa3d48b522a8108fcb69be46636157fe40d8f'
+        PARENT_RUN=46221315817
+        NEW='hcraf_stage1am_f3_p12r_original_srtt_review_v05276_sources.zip'
+        PINS={'hcraf_stage1am_f3_p12r_dev_collection_v05246_sources.zip': ('d90d0766984ee1d9d2599b69655605c0cf08d16d3369d08ca7c729c58e8bed10', 'HCRAF_F3_P12R_DEV_SOURCE_SHA256_v05246.json'), 'hcraf_stage1am_f3_p12r_direct_cost_native_v05266_sources.zip': ('b242ab5941e4373105ac9c00c77a5f5d9dcf3caa4ed17f8c97d8bb4b5566cd20', 'HCRAF_F3_P12R_DIRECT_COST_NATIVE_SOURCE_SHA256_v05266.json'), 'hcraf_stage1am_f3_p12r_main_native_v05272_sources.zip': ('3b0100a9d555bcff80cf3367fc026913d43fce57e906ebb6ccfa14bd43a14a32', 'HCRAF_F3_P12R_MAIN_NATIVE_SOURCE_SHA256_v05272.json'), 'hcraf_stage1am_f3_p12r_original_srtt_confirm_v05275_sources.zip': ('647c15fcd86104a058a9f58a15a9397ae4aa39e2111c50a689d1c8a49bdb8ff1', 'HCRAF_F3_P12R_ORIGINAL_SRTT_CONFIRM_SOURCE_SHA256_v05275.json'), 'hcraf_stage1am_f3_p12r_original_srtt_dev_v05274_sources.zip': ('b5d0ced44c177d8b47456693c3c5af515ec3628ddc218912b0881ee7a1bc5a69', 'HCRAF_F3_P12R_ORIGINAL_SRTT_DEV_SOURCE_SHA256_v05274.json'), 'hcraf_stage1am_f3_p12r_original_srtt_prereg_v05273_sources.zip': ('eb4f5dabf85b74c71f2ba1fba331928f1e9036b5e3b6d3e9255b9fd5dc0de0ce', 'HCRAF_F3_P12R_ORIGINAL_SRTT_PREREG_SOURCE_SHA256_v05273.json'), 'hcraf_stage1am_f3_p12r_original_srtt_review_v05276_sources.zip': ('8a3527f4c9a763c1f20809c0f22424ba3f5b4619a99aaf0afa15f0635709cc3e', 'HCRAF_F3_P12R_ORIGINAL_SRTT_REVIEW_SOURCE_SHA256_v05276.json')}
+        LOCKS={'Congestion': None, 'FutureCongestion': None, 'F3_ready': False, 'GO_FREEZE': False, 'training_ready': False, 'construct_validated': False, 'scope_amendment_approved': False, 'main_dataset_integration_validated': False, 'main_224_run_campaign_authorized': False, 'heldout_release_authorized': False, 'Stage1AO_or_NSGAIII_authorized': False}
+        import hashlib,json,pathlib,stat,subprocess,zipfile,sys,platform
+        P=pathlib.Path
+        assert sys.version_info[:3]==(3,13,5) and platform.machine()=='x86_64' and platform.freedesktop_os_release()['VERSION_ID']=='24.04'
+        assert subprocess.check_output(['git','rev-parse','--is-shallow-repository'],text=True).strip()=='false'
+        subprocess.check_call(['git','merge-base','--is-ancestor',PARENT,'HEAD'])
+        for name,(expected,mn) in PINS.items():
+         raw=P(name).read_bytes()
+         assert hashlib.sha256(raw).hexdigest()==expected and subprocess.check_output(['git','show','HEAD:'+name])==raw
+         if name!=NEW: assert subprocess.check_output(['git','show',PARENT+':'+name])==raw
+         with zipfile.ZipFile(name) as z:
+          m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{mn}
+          assert all(m[k] is v for k,v in LOCKS.items() if k in m)
+          if name==NEW:
+           assert all(m[k] is v for k,v in LOCKS.items()) and all(v==0 for k,v in m.items() if k.endswith('_authorized') and type(v) is int) and m['parent_run']==PARENT_RUN and m['parent_commit']==PARENT
+          for n,h in m['files'].items():
+           q=pathlib.PurePosixPath(n);assert q.parts[:2]==('hcraf','episode') and '..' not in q.parts and not q.is_absolute() and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)
+           b=z.read(n);d=P(n);assert hashlib.sha256(b).hexdigest()==h and not d.exists();d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)
+         print('PASS_SOURCE',name,flush=True)
+        PYCODE
+    - name: Unit tests and exact official archive review, no simulator execution
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        python -m unittest discover -s hcraf/episode/scripts/p12r76 -p test_review76.py -v
+        python hcraf/episode/scripts/p12r76/review76.py --root review_evidence --out review_result
+    - uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-f3-p12r-original-srtt-scoped-review-v05276-run-${{ github.run_id }}
+        path: review_result/REVIEW_RECEIPT.json
+        if-no-files-found: error
+        retention-days: 90
