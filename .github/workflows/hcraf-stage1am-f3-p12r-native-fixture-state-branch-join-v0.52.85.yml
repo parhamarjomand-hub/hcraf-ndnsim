@@ -1,0 +1,80 @@
+name: HCRAF F3 P12R Native Fixture State and Branch Join (v0.52.85)
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-f3-p12r-native-fixture-state-branch-join-v05285
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: First dispatch on main only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_RUN_NUMBER" = 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Authenticate committed audit and historical v83 implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 8bee703f06362ab543f0cdd37cf99ab9dd035af0 HEAD
+          echo 'ff70fb546038c22721b14f441e256fdf059ca3389b21834f1b4703e675fb013e  hcraf_stage1am_f3_p12r_native_fixture_state_branch_join_v05285_sources.zip' | sha256sum -c -
+          echo '5bd1e2f725f4a51333e0d2a61c9dc2369f43c9081f6b62e135ab7ddffe174cab  hcraf_stage1am_f3_p12r_native_strategy_fixture_v05283_sources.zip' | sha256sum -c -
+          python - <<'PYCODE'
+          import hashlib,json,pathlib,subprocess,zipfile
+          P=pathlib.Path;H=lambda b:hashlib.sha256(b).hexdigest()
+          n='hcraf_stage1am_f3_p12r_native_fixture_state_branch_join_v05285_sources.zip';old='hcraf_stage1am_f3_p12r_native_strategy_fixture_v05283_sources.zip'
+          for f in (n,old):assert P(f).read_bytes()==subprocess.check_output(['git','show','HEAD:'+f])
+          with zipfile.ZipFile(n) as z,zipfile.ZipFile(old) as prior:
+              m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']=='HCRAF_V05285_NATIVE_FIXTURE_STATE_BRANCH_JOIN_ONLY'
+              assert all(m[k]==0 for k in ('simulation_cases_authorized','fixture_runs_authorized','official_labels_authorized'))
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+              for k,h in m['files'].items():assert P(k).name==k and H(z.read(k))==h
+              assert z.read('audit83.py')==prior.read('audit83.py')
+              z.extractall('join_source')
+          PYCODE
+      - name: Authenticate exact official v84 parent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46254053558" -o parent_run.json
+          curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15308304738" -o parent_artifact.json
+          python - <<'PYCODE'
+          import json
+          r=json.load(open('parent_run.json'));a=json.load(open('parent_artifact.json'));c='8bee703f06362ab543f0cdd37cf99ab9dd035af0'
+          assert r['id']==46254053558 and r['status']=='completed' and r['conclusion']=='success' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']==c and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-native-strategy-teardown-recovery-v0.52.84.yml'
+          assert a['id']==15308304738 and not a['expired'] and a['name']=='hcraf-f3-p12r-native-strategy-teardown-recovery-v05284-run-46254053558' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==c and a['digest']=='sha256:4a37b6c2f61fa5906ecf3ddb1129741a245362c2976a216cac3710353391e758'
+          PYCODE
+          curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15308304738/zip" -o parent84.zip
+          echo '4a37b6c2f61fa5906ecf3ddb1129741a245362c2976a216cac3710353391e758  parent84.zip' | sha256sum -c -
+      - name: Audit real fixture only and test negative controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          V85_PARENT="$PWD/parent84.zip" python -m unittest discover -s join_source -v 2>&1 | tee diagnostics/unit_tests.log
+          python join_source/audit85.py --parent parent84.zip --out join_result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-native-fixture-state-branch-join-v05285-run-${{ github.run_id }}
+          path: |
+            join_result/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 90
