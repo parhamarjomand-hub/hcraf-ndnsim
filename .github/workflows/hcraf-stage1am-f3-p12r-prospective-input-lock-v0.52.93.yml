@@ -1,0 +1,74 @@
+name: HCRAF F3 P12R Prospective Input Lock Only (v0.52.93)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: First dispatch on main only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Authenticate exact v93 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY2'
+          import hashlib,json,pathlib,zipfile
+          p=pathlib.Path('hcraf_stage1am_f3_p12r_prospective_input_lock_v05293_sources.zip')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='54dcc9f970f929768db514d188c3ff35bed237b1465c55bd0c6aae46edb6c6dc'
+          with zipfile.ZipFile(p) as z:
+              m=json.loads(z.read('SOURCE_MANIFEST.json'))
+              assert m['schema']=='HCRAF_V05293_PROSPECTIVE_INPUT_LOCK_ONLY' and m['simulation_cases_authorized']==0
+              assert len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+              for n,h in m['files'].items():
+                  assert pathlib.Path(n).name==n and hashlib.sha256(z.read(n)).hexdigest()==h
+              z.extractall('lock93_source')
+          PY2
+      - name: Authenticate official v79 v87 and v92 runs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY2'
+          import sys,os,json,pathlib,hashlib,subprocess
+          sys.path.insert(0,'lock93_source');import audit93 as a
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions'
+          def get(path,dest):
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','3','--max-time','300','-H','Authorization: Bearer '+os.environ['GH_TOKEN'],base+path,'-o',str(dest)],check=True)
+          for v,(r,aid,head,digest,name,pre,receipt,status,count) in a.PINS.items():
+              rp=pathlib.Path('run%d.json'%v);ap=pathlib.Path('artifact%d.json'%v);zp=pathlib.Path('parent%d.zip'%v)
+              get('/runs/'+str(r),rp);get('/artifacts/'+str(aid),ap)
+              rr=json.loads(rp.read_text());aa=json.loads(ap.read_text())
+              assert rr['id']==r and rr['status']=='completed' and rr['conclusion']=='success' and rr['head_branch']=='main' and rr['head_sha']==head and rr['run_attempt']==1
+              assert aa['id']==aid and aa['name']==name and not aa['expired'] and aa['digest']=='sha256:'+digest and aa['workflow_run']['id']==r and aa['workflow_run']['head_sha']==head
+              get('/artifacts/'+str(aid)+'/zip',zp);a.parent(zp,v)
+              print('PASS_AUTHENTIC_PARENT',v,r,aid)
+          PY2
+      - name: Test and lock prospective inputs without dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          V93_PARENT79="$PWD/parent79.zip" V93_PARENT87="$PWD/parent87.zip" V93_PARENT92="$PWD/parent92.zip" python -m unittest discover -s lock93_source -v 2>&1 | tee diagnostics/unit_tests.log
+          python lock93_source/audit93.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-prospective-input-lock-v05293-run-${{ github.run_id }}
+          path: |
+            v93_result/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 90
