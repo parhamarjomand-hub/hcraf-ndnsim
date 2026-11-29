@@ -1,0 +1,63 @@
+name: HCRAF F3 P12R Engineering Closure Replay Only (v0.52.92)
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-f3-p12r-engineering-closure-v05292
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - name: First dispatch on main only
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$GITHUB_REF" = refs/heads/main
+
+        test "$GITHUB_RUN_ATTEMPT" = 1
+
+        test "$GITHUB_RUN_NUMBER" = 1
+
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+
+        '
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Authenticate immutable replay implementations and source overlay
+      shell: bash
+      run: "set -euo pipefail\ngit merge-base --is-ancestor a55f636ee7ed9a0c5007be158f10acfb2b15fc97 HEAD\npython - <<'PYCODE'\nimport hashlib,json,pathlib,subprocess,zipfile,io\nP=pathlib.Path;H=lambda b:hashlib.sha256(b).hexdigest()\npins=[['hcraf_stage1am_f3_p12r_native_fixture_state_branch_join_v05285_sources.zip', 'ff70fb546038c22721b14f441e256fdf059ca3389b21834f1b4703e675fb013e', 'join_source', 'HCRAF_V05285_NATIVE_FIXTURE_STATE_BRANCH_JOIN_ONLY'], ['hcraf_stage1am_f3_p12r_native_error_stream_fixture_v05288_sources.zip', '46cbe483d2581018e8f759c11dd262a882ac9db2a15d1dc5a307b6c1306b9d5a', 'rng88_source', 'HCRAF_V05288_NATIVE_ERROR_STREAM_FIXTURE_ONLY'], ['hcraf_stage1am_f3_p12r_engineering_candidate_compile_v05289_sources.zip', 'e66230abf395beb3846468a21519a277171c8203f1a219d6d6e2046340f51dc2', 'eng89_source', 'HCRAF_V05289_ENGINEERING_CANDIDATE_COMPILE_ONLY'], ['hcraf_stage1am_f3_p12r_engineering_first_block_v05290_sources.zip', 'a425c294dbae7a23532dd79e192fe41b415e54e97de2ee378e61d7cd21969a7b', 'engineering90_source', 'HCRAF_V05290_ENGINEERING_FIRST_BLOCK_ONLY'], ['hcraf_stage1am_f3_p12r_engineering_remaining_v05291_sources.zip', '10df1333d42b2dddf20fd4a29adb15246db28309a9f08d3aab7d4fd17fa2694a', 'engineering91_source', 'HCRAF_V05291_ENGINEERING_REMAINING_ONLY'], ['hcraf_stage1am_f3_p12r_engineering_closure_v05292_sources.zip', '9b6707eae1d580b6b1c171d93b12a7edfcd50920179d716b82e6a1b3e37336ed', 'review92_source', 'HCRAF_V05292_ENGINEERING_CLOSURE_REPLAY_ONLY']]\nfor n,h,d,schema in pins:\n b=P(n).read_bytes();assert H(b)==h and b==subprocess.check_output(['git','show','HEAD:'+n])\n with zipfile.ZipFile(io.BytesIO(b)) as z:\n  m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']==schema and z.testzip() is None and len(set(z.namelist()))==len(z.namelist()) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}\n  for k,v in m['files'].items():assert P(k).name==k and H(z.read(k))==v\n  z.extractall(d)\nassert json.loads(P('review92_source/CONTRACT.json').read_text())['new_simulations_authorized']==0\nPYCODE\n"
+    - name: Authenticate exact official Engineering and prerequisite artifacts
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: "set -euo pipefail\npython - <<'PYCODE'\nimport hashlib,json,os,pathlib,subprocess\nP=pathlib.Path;H=lambda b:hashlib.sha256(b).hexdigest()\nbase='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions'\nparents=[[87, 46269979086, 15315421823, '9cab3c1d647dedf38f4d1a43f6733499f254e2aa', 'hcraf-f3-p12r-matched-tracker-nonce-recovery-v05287-run-46269979086', '.github/workflows/hcraf-stage1am-f3-p12r-matched-tracker-nonce-recovery-v0.52.87.yml', '331234f8152720ab466b2765a156a326b007a4d17c9b15d84b3c79f644dadc0a'], [88, 46277778932, 15318801010, '6afda381abb5a4a618d3e9a6cb5f040dd3e65e26', 'hcraf-f3-p12r-native-error-stream-fixture-v05288-run-46277778932', '.github/workflows/hcraf-stage1am-f3-p12r-native-error-stream-fixture-v0.52.88.yml', '0307ba051f23079b717261181bc605ea950639823d24777734d6589c2ed30aec'], [89, 46282830794, 15320561330, '0c514db1c7d2ed27fb8804ac895de1738ad0d66d', 'hcraf-f3-p12r-engineering-candidate-compile-v05289-run-46282830794', '.github/workflows/hcraf-stage1am-f3-p12r-engineering-candidate-compile-v0.52.89.yml', 'a434a6a16e3b550bc62f5afcbc6d9edd6933335ac025d715c0df4fd284ce0295'], [90, 46288340508, 15322825845, 'e76e8ea203cc9bec0eda4c1e30b9645528685b2f', 'hcraf-f3-p12r-engineering-first-block-v05290-run-46288340508', '.github/workflows/hcraf-stage1am-f3-p12r-engineering-first-block-v0.52.90.yml', 'f4a99ff7fe9863c4413745334ee64438da363bbbdf1cecddc223c6767b4eb262'], [91, 46294455460, 15324318454, 'a55f636ee7ed9a0c5007be158f10acfb2b15fc97', 'hcraf-f3-p12r-engineering-remaining-v05291-run-46294455460', '.github/workflows/hcraf-stage1am-f3-p12r-engineering-remaining-v0.52.91.yml', 'd956a777b0c6d5f56f9591e816e975143e50a82a9abcd4b7b54741742ea25d58']]\ndef get(path,dest):\n subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','3','--max-time','300','-H','Authorization: Bearer '+os.environ['GH_TOKEN'],base+path,'-o',str(dest)],check=True)\nfor v,r,a,c,n,w,h in parents:\n rp=P('run%d.json'%v);ap=P('artifact%d.json'%v);z=P('parent%d.zip'%v)\n get('/runs/'+str(r),rp);get('/artifacts/'+str(a),ap)\n rr=json.loads(rp.read_text());aa=json.loads(ap.read_text());assert rr['id']==r and rr['status']=='completed' and rr['conclusion']=='success' and rr['run_attempt']==1 and rr['head_branch']=='main' and rr['head_sha']==c and rr['path']==w\n assert aa['id']==a and not aa['expired'] and aa['name']==n and aa['workflow_run']['id']==r and aa['workflow_run']['head_sha']==c and aa['digest']=='sha256:'+h\n get('/artifacts/'+str(a)+'/zip',z);assert H(z.read_bytes())==h\n print('PASS_AUTHENTIC_PARENT',v,r,a)\nPYCODE\n"
+    - name: Replay all 60 cases and diagnose Reward consistency only
+      shell: bash
+      run: 'set -euo pipefail
+
+        mkdir -p diagnostics
+
+        V92_PARENT91="$PWD/parent91.zip" python -m unittest discover -s review92_source -v 2>&1 | tee diagnostics/unit_tests.log
+
+        python review92_source/audit92.py
+
+        '
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-engineering-closure-v05292-run-${{ github.run_id }}
+        path: 'v92_result/
+
+          diagnostics/
+
+          '
+        if-no-files-found: warn
+        retention-days: 90
