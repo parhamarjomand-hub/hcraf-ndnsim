@@ -1,0 +1,398 @@
+name: HCRAF F3 P12R Original SRTT Fresh Confirmation (v0.52.75)
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-f3-p12r-original-srtt-confirm-v05275
+  cancel-in-progress: false
+env:
+  P12R_DEV_SOURCE_SHA256: d90d0766984ee1d9d2599b69655605c0cf08d16d3369d08ca7c729c58e8bed10
+  P12T_SOURCE_SHA256: 08b76621c5cb371fe04955d42b27f1a682f883f058ec06f050c60c42724fafa1
+  P12U_SOURCE_SHA256: 469afe7567e375db8d07d16802ddde6dbf68bfd1aadd15c4f7d6ddd3761b401d
+  P12V_SOURCE_SHA256: 871bcf33b5d3ed4745ccffc0b2529900b3e0987fffdde170656544d29174cf64
+  P12S_SOURCE_SHA256: 587d792d7e7e7f1837da8df0490b6fba5a0394248917ae2f0b570bb925b594e0
+  P12R_SOURCE_SHA256: dbb12863ca83c26b687b243211aaf698986b8d6f2f7b8656cffb06278751ae30
+  V05231_SOURCE_SHA256: f45e1e1b9dfa276568e9c3b6989dfec6496e8fc7e3d86e1b30d53963b549a265
+  V05225_SOURCE_SHA256: 13ff992e6be059e0ba8f92bb1cf97f76d5c3ed78fe259cfe43b78f47c01ce287
+  V0526_SOURCE_SHA256: bc18ad86a07036250b3ec488df90e7d1936706b56185fac0a942d4ca6bc08d63
+  V05216_SOURCE_SHA256: 33b4c9d18d1f0f3cef581ce4e2b8e983295eb678d67a3939a8b4faa786fcc0b5
+  V05218_SOURCE_SHA256: e4cf3e0b0784763746c3a690a9f716f70ecb27a5a88d9ac2a31fb798fa3992fb
+  V05219_SOURCE_SHA256: 72e46581c8124e83372fb84f5bf014637d44d1c61f990cb8d0582f04de14b96f
+  V05220_SOURCE_SHA256: 000f5d89c0490c46afdc5e4d741dcf85935e193f013dd37a4ed33299b7403082
+  V05221_SOURCE_SHA256: 21f0ac48cb825a97b8deb8bc8b2377483a1140fe9ffa2e0aaa32872e26451df2
+  V05222_SOURCE_SHA256: 351a57feec078bcadf9ba207087bb9774bee0c829aac38bacc5801ae810daddf
+  P12R66_SOURCE_SHA256: b242ab5941e4373105ac9c00c77a5f5d9dcf3caa4ed17f8c97d8bb4b5566cd20
+  P12R66_PREREG_SHA256: c747798391c9324867b94809c9a7e095eda081dc1bee9523be40896b3521a78a
+  P12R66_PREREG: p12r66_auth/prereg.zip
+  P12R66_FAILED_ZIP: p12r66_auth/failed.zip
+  P12R66_FAILED_SHA: 8abd79d7123d9789b8d29af5ddecf29dfe3fb0ec54f44d71d94a710c845e3cf0
+  PYTHONDONTWRITEBYTECODE: '1'
+  P12R72_SOURCE_SHA256: 3b0100a9d555bcff80cf3367fc026913d43fce57e906ebb6ccfa14bd43a14a32
+  GH_TOKEN: ${{ github.token }}
+  P12R73_SOURCE_SHA256: eb4f5dabf85b74c71f2ba1fba331928f1e9036b5e3b6d3e9255b9fd5dc0de0ce
+  P12R74_SOURCE_SHA256: b5d0ced44c177d8b47456693c3c5af515ec3628ddc218912b0881ee7a1bc5a69
+  P12R75_SOURCE_SHA256: 647c15fcd86104a058a9f58a15a9397ae4aa39e2111c50a689d1c8a49bdb8ff1
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - name: Require first dispatch and no automatic repeat
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$GITHUB_RUN_ATTEMPT" = 1
+
+        test "$GITHUB_RUN_NUMBER" = 1
+
+        '
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: 3.13.5
+        architecture: x64
+    - name: Authenticate exact historical build sources and preregistration receipt
+      shell: bash
+      run: "set -euo pipefail\ngit config --global --add safe.directory \"$GITHUB_WORKSPACE\"\ntest \"$(git rev-parse --is-shallow-repository)\"\
+        \ = false\nmkdir -p episode_output/p12r66_preflight p12r66_auth\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\n\
+        P=pathlib.Path\ndef need(c,m):\n if not c:raise RuntimeError(m)\narchives=[('hcraf_stage1am_f3_p12r_dev_collection_v05246_sources.zip','P12R_DEV_SOURCE_SHA256','HCRAF_F3_P12R_DEV_SOURCE_SHA256_v05246.json',False),('hcraf_stage1am_f3_p12r_direct_cost_native_v05266_sources.zip','P12R66_SOURCE_SHA256','HCRAF_F3_P12R_DIRECT_COST_NATIVE_SOURCE_SHA256_v05266.json',True)]\n\
+        for name,env,mn,native in archives:\n raw=P(name).read_bytes();need(hashlib.sha256(raw).hexdigest()==os.environ[env] and subprocess.check_output(['git','show','HEAD:'+name])==raw,'ARCHIVE_SHA:'+name)\n\
+        \ with zipfile.ZipFile(name) as z:\n  m=json.loads(z.read(mn));need(z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn},'MANIFEST:'+name)\n  need(all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready')),'LOCK:'+name)\n\
+        \  if native:need(m['pilot_cases_authorized']==30 and m['development_cases_conditional']==120 and m['confirmation_cases_authorized']==m['model_fits_authorized']==0\
+        \ and m['prereg_sha256']==os.environ['P12R66_PREREG_SHA256'] and m['Congestion'] is None and m['FutureCongestion'] is None,'NATIVE_LOCK')\n\
+        \  else:need(m['confirmation_cases_authorized']==0 and m['diagnostic_rows_authorized']==0,'HISTORICAL_BUILD_ONLY')\n  for n,h\
+        \ in m['files'].items():\n   q=pathlib.PurePosixPath(n);need(q.parts[:2]==('hcraf','episode') and '..' not in q.parts and not\
+        \ q.is_absolute() and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16),'PATH');b=z.read(n);d=P(n);need(hashlib.sha256(b).hexdigest()==h\
+        \ and not d.exists(),'MEMBER:'+n);d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n print('PASS_AUTHENTIC_SOURCE',name)\n\
+        PYCODE\ncurl --fail --silent --show-error --location --retry 3 --max-time 180 -H \"Authorization: Bearer $GH_TOKEN\" -H 'Accept:\
+        \ application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15250979168/zip'\
+        \ -o \"$P12R66_PREREG\"\necho \"$P12R66_PREREG_SHA256  $P12R66_PREREG\" | sha256sum -c -\n"
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Authenticate exact engineering wrapper
+      shell: bash
+      run: "set -euo pipefail\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\nP=pathlib.Path\nname='hcraf_stage1am_f3_p12r_main_native_v05272_sources.zip';mn='HCRAF_F3_P12R_MAIN_NATIVE_SOURCE_SHA256_v05272.json';b=P(name).read_bytes();assert\
+        \ hashlib.sha256(b).hexdigest()==os.environ['P12R72_SOURCE_SHA256'] and subprocess.check_output(['git','show','HEAD:'+name])==b\n\
+        with zipfile.ZipFile(name) as z:\n m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn}\n assert m['simulation_cases_authorized']==30 and m['official_labels_authorized']==m['model_fits_authorized']==m['heldout_rows_authorized']==0\n\
+        \ assert all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized','scope_amendment_approved','main_dataset_integration_validated','main_224_run_campaign_authorized'))\
+        \ and m['Congestion'] is None and m['FutureCongestion'] is None\n for n,h in m['files'].items():\n  q=pathlib.PurePosixPath(n);assert\
+        \ q.parts[:4]==('hcraf','episode','scripts','p12r72') and '..' not in q.parts and not q.is_absolute() and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)\n\
+        \  b=z.read(n);d=P(n);assert hashlib.sha256(b).hexdigest()==h and not d.exists();d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n\
+        print('PASS_P72_SOURCE')\nPYCODE\n"
+    - name: Authenticate committed v73 design, v74 DEV and v75 CONF source
+      shell: bash
+      run: "set -euo pipefail\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\nP=pathlib.Path\narchives=[('hcraf_stage1am_f3_p12r_original_srtt_prereg_v05273_sources.zip','P12R73_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_PREREG_SOURCE_SHA256_v05273.json','p12r73'),('hcraf_stage1am_f3_p12r_original_srtt_dev_v05274_sources.zip','P12R74_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_DEV_SOURCE_SHA256_v05274.json','p12r74'),('hcraf_stage1am_f3_p12r_original_srtt_confirm_v05275_sources.zip','P12R75_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_CONFIRM_SOURCE_SHA256_v05275.json','p12r75')]\n\
+        locks={'Congestion': None, 'F3_ready': False, 'FutureCongestion': None, 'GO_FREEZE': False, 'Stage1AO_or_NSGAIII_authorized':\
+        \ False, 'construct_validated': False, 'heldout_release_authorized': False, 'main_224_run_campaign_authorized': False, 'main_dataset_integration_validated':\
+        \ False, 'scope_amendment_approved': False, 'training_ready': False}\nfor name,env,mn,folder in archives:\n b=P(name).read_bytes();assert\
+        \ hashlib.sha256(b).hexdigest()==os.environ[env] and b==subprocess.check_output(['git','show','HEAD:'+name])\n if folder=='p12r74':assert\
+        \ b==subprocess.check_output(['git','show','0263ea903e8999136585a8891c82ad76d392523b:'+name])\n if folder=='p12r73':assert b==subprocess.check_output(['git','show','ac31d7d4db414c51765b5233535b62072313d8e3:'+name])\n\
+        \ with zipfile.ZipFile(name) as z:\n  m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn}\n  assert all(m[k] is v for k,v in locks.items())\n  if folder=='p12r74':assert\
+        \ m['development_cases_authorized']==120 and m['normalization_fits_authorized']==1 and all(m[k]==0 for k in ('confirmation_cases_authorized','official_labels_authorized','heldout_rows_authorized','model_fits_authorized'))\n\
+        \  elif folder=='p12r75':assert m['confirmation_cases_authorized']==360 and m['normalization_sha256']=='ed0b97533956c4fb3b893b0be91cbf50c8b49964b20c26e658b913b8d525ef64'\
+        \ and m['parent_receipt_sha256']=='2e4c596753c80c090d9512bd2e0dfac3bd6ba29a81850678a6e3fa37abca63b8' and all(m[k]==0 for k in\
+        \ ('development_cases_authorized','normalization_fits_authorized','official_labels_authorized','heldout_rows_authorized','model_fits_authorized'))\n\
+        \  else:assert all(v==0 for k,v in m.items() if k.endswith('_authorized') and type(v) is int)\n  for n,h in m['files'].items():\n\
+        \   q=pathlib.PurePosixPath(n);assert q.parts[:4]==('hcraf','episode','scripts',folder) and '..' not in q.parts and not q.is_absolute()\
+        \ and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)\n   b=z.read(n);d=P(n);assert hashlib.sha256(b).hexdigest()==h and not\
+        \ d.exists();d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n print('PASS_EXACT_SOURCE',name)\nPYCODE\n"
+    - name: Download exact official v74 freeze and design authentication; test contract
+      shell: bash
+      run: 'set -euo pipefail
+
+        curl --fail --silent --show-error --location --retry 3 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H ''Accept: application/vnd.github+json''
+        ''https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15278029166/zip'' -o parent74_freeze.zip
+
+        curl --fail --silent --show-error --location --retry 3 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H ''Accept: application/vnd.github+json''
+        ''https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15276677625/zip'' -o parent74_auth.zip
+
+        python -c ''import sys,platform; assert sys.version_info[:3]==(3,13,5) and platform.machine()=="x86_64" and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"''
+
+        P75_FREEZE_TEST=parent74_freeze.zip P75_AUTH_TEST=parent74_auth.zip python -m unittest discover -s hcraf/episode/scripts/p12r75
+        -v
+
+        python -m unittest discover -s hcraf/episode/scripts/p12r72 -v
+
+        python -m unittest discover -s hcraf/episode/scripts/p12r66 -p test_native.py -v
+
+        '
+    - name: Authenticate official parent, seal fixed CONF plan and first dispatch
+      shell: bash
+      run: 'set -euo pipefail
+
+        python hcraf/episode/scripts/p12r75/confirm75.py preflight --freeze parent74_freeze.zip --parent parent74_auth.zip --auth conf_auth
+
+        '
+    - uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-f3-p12r-original-srtt-confirm-auth-v05275-run-${{ github.run_id }}
+        path: conf_auth/
+        if-no-files-found: error
+        retention-days: 90
+  aggregate:
+    needs:
+    - preflight
+    - native_conf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - name: Require first dispatch and no automatic repeat
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$GITHUB_RUN_ATTEMPT" = 1
+
+        test "$GITHUB_RUN_NUMBER" = 1
+
+        '
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: 3.13.5
+        architecture: x64
+    - name: Authenticate exact historical build sources and preregistration receipt
+      shell: bash
+      run: "set -euo pipefail\ngit config --global --add safe.directory \"$GITHUB_WORKSPACE\"\ntest \"$(git rev-parse --is-shallow-repository)\"\
+        \ = false\nmkdir -p episode_output/p12r66_preflight p12r66_auth\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\n\
+        P=pathlib.Path\ndef need(c,m):\n if not c:raise RuntimeError(m)\narchives=[('hcraf_stage1am_f3_p12r_dev_collection_v05246_sources.zip','P12R_DEV_SOURCE_SHA256','HCRAF_F3_P12R_DEV_SOURCE_SHA256_v05246.json',False),('hcraf_stage1am_f3_p12r_direct_cost_native_v05266_sources.zip','P12R66_SOURCE_SHA256','HCRAF_F3_P12R_DIRECT_COST_NATIVE_SOURCE_SHA256_v05266.json',True)]\n\
+        for name,env,mn,native in archives:\n raw=P(name).read_bytes();need(hashlib.sha256(raw).hexdigest()==os.environ[env] and subprocess.check_output(['git','show','HEAD:'+name])==raw,'ARCHIVE_SHA:'+name)\n\
+        \ with zipfile.ZipFile(name) as z:\n  m=json.loads(z.read(mn));need(z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn},'MANIFEST:'+name)\n  need(all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready')),'LOCK:'+name)\n\
+        \  if native:need(m['pilot_cases_authorized']==30 and m['development_cases_conditional']==120 and m['confirmation_cases_authorized']==m['model_fits_authorized']==0\
+        \ and m['prereg_sha256']==os.environ['P12R66_PREREG_SHA256'] and m['Congestion'] is None and m['FutureCongestion'] is None,'NATIVE_LOCK')\n\
+        \  else:need(m['confirmation_cases_authorized']==0 and m['diagnostic_rows_authorized']==0,'HISTORICAL_BUILD_ONLY')\n  for n,h\
+        \ in m['files'].items():\n   q=pathlib.PurePosixPath(n);need(q.parts[:2]==('hcraf','episode') and '..' not in q.parts and not\
+        \ q.is_absolute() and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16),'PATH');b=z.read(n);d=P(n);need(hashlib.sha256(b).hexdigest()==h\
+        \ and not d.exists(),'MEMBER:'+n);d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n print('PASS_AUTHENTIC_SOURCE',name)\n\
+        PYCODE\ncurl --fail --silent --show-error --location --retry 3 --max-time 180 -H \"Authorization: Bearer $GH_TOKEN\" -H 'Accept:\
+        \ application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15250979168/zip'\
+        \ -o \"$P12R66_PREREG\"\necho \"$P12R66_PREREG_SHA256  $P12R66_PREREG\" | sha256sum -c -\n"
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Authenticate exact engineering wrapper
+      shell: bash
+      run: "set -euo pipefail\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\nP=pathlib.Path\nname='hcraf_stage1am_f3_p12r_main_native_v05272_sources.zip';mn='HCRAF_F3_P12R_MAIN_NATIVE_SOURCE_SHA256_v05272.json';b=P(name).read_bytes();assert\
+        \ hashlib.sha256(b).hexdigest()==os.environ['P12R72_SOURCE_SHA256'] and subprocess.check_output(['git','show','HEAD:'+name])==b\n\
+        with zipfile.ZipFile(name) as z:\n m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn}\n assert m['simulation_cases_authorized']==30 and m['official_labels_authorized']==m['model_fits_authorized']==m['heldout_rows_authorized']==0\n\
+        \ assert all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized','scope_amendment_approved','main_dataset_integration_validated','main_224_run_campaign_authorized'))\
+        \ and m['Congestion'] is None and m['FutureCongestion'] is None\n for n,h in m['files'].items():\n  q=pathlib.PurePosixPath(n);assert\
+        \ q.parts[:4]==('hcraf','episode','scripts','p12r72') and '..' not in q.parts and not q.is_absolute() and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)\n\
+        \  b=z.read(n);d=P(n);assert hashlib.sha256(b).hexdigest()==h and not d.exists();d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n\
+        print('PASS_P72_SOURCE')\nPYCODE\n"
+    - name: Authenticate committed v73 design, v74 DEV and v75 CONF source
+      shell: bash
+      run: "set -euo pipefail\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\nP=pathlib.Path\narchives=[('hcraf_stage1am_f3_p12r_original_srtt_prereg_v05273_sources.zip','P12R73_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_PREREG_SOURCE_SHA256_v05273.json','p12r73'),('hcraf_stage1am_f3_p12r_original_srtt_dev_v05274_sources.zip','P12R74_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_DEV_SOURCE_SHA256_v05274.json','p12r74'),('hcraf_stage1am_f3_p12r_original_srtt_confirm_v05275_sources.zip','P12R75_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_CONFIRM_SOURCE_SHA256_v05275.json','p12r75')]\n\
+        locks={'Congestion': None, 'F3_ready': False, 'FutureCongestion': None, 'GO_FREEZE': False, 'Stage1AO_or_NSGAIII_authorized':\
+        \ False, 'construct_validated': False, 'heldout_release_authorized': False, 'main_224_run_campaign_authorized': False, 'main_dataset_integration_validated':\
+        \ False, 'scope_amendment_approved': False, 'training_ready': False}\nfor name,env,mn,folder in archives:\n b=P(name).read_bytes();assert\
+        \ hashlib.sha256(b).hexdigest()==os.environ[env] and b==subprocess.check_output(['git','show','HEAD:'+name])\n if folder=='p12r74':assert\
+        \ b==subprocess.check_output(['git','show','0263ea903e8999136585a8891c82ad76d392523b:'+name])\n if folder=='p12r73':assert b==subprocess.check_output(['git','show','ac31d7d4db414c51765b5233535b62072313d8e3:'+name])\n\
+        \ with zipfile.ZipFile(name) as z:\n  m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn}\n  assert all(m[k] is v for k,v in locks.items())\n  if folder=='p12r74':assert\
+        \ m['development_cases_authorized']==120 and m['normalization_fits_authorized']==1 and all(m[k]==0 for k in ('confirmation_cases_authorized','official_labels_authorized','heldout_rows_authorized','model_fits_authorized'))\n\
+        \  elif folder=='p12r75':assert m['confirmation_cases_authorized']==360 and m['normalization_sha256']=='ed0b97533956c4fb3b893b0be91cbf50c8b49964b20c26e658b913b8d525ef64'\
+        \ and m['parent_receipt_sha256']=='2e4c596753c80c090d9512bd2e0dfac3bd6ba29a81850678a6e3fa37abca63b8' and all(m[k]==0 for k in\
+        \ ('development_cases_authorized','normalization_fits_authorized','official_labels_authorized','heldout_rows_authorized','model_fits_authorized'))\n\
+        \  else:assert all(v==0 for k,v in m.items() if k.endswith('_authorized') and type(v) is int)\n  for n,h in m['files'].items():\n\
+        \   q=pathlib.PurePosixPath(n);assert q.parts[:4]==('hcraf','episode','scripts',folder) and '..' not in q.parts and not q.is_absolute()\
+        \ and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)\n   b=z.read(n);d=P(n);assert hashlib.sha256(b).hexdigest()==h and not\
+        \ d.exists();d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n print('PASS_EXACT_SOURCE',name)\nPYCODE\n"
+    - name: Authenticate six official raw block archives and replay all 360 cases before locked analysis
+      shell: bash
+      run: 'set -euo pipefail
+
+        python -c ''import sys,platform; assert sys.version_info[:3]==(3,13,5) and platform.machine()=="x86_64" and platform.freedesktop_os_release()["VERSION_ID"]=="24.04"''
+
+        python hcraf/episode/scripts/p12r75/confirm75.py official-aggregate --collected collected_conf --out conf_analysis
+
+        '
+    - uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-f3-p12r-original-srtt-confirm-analysis-v05275-run-${{ github.run_id }}
+        path: conf_analysis/
+        if-no-files-found: error
+        retention-days: 90
+  native_conf:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        block:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+    steps:
+    - name: Require first dispatch and no automatic repeat
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$GITHUB_RUN_ATTEMPT" = 1
+
+        test "$GITHUB_RUN_NUMBER" = 1
+
+        '
+    - name: Install historical pinned-build prerequisites
+      shell: bash
+      run: "set -euo pipefail\nexport DEBIAN_FRONTEND=noninteractive\nsed -i '/focal-backports/d' /etc/apt/sources.list\nsed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g'\
+        \ /etc/apt/sources.list\nfor attempt in 1 2 3; do\n  if [ \"$attempt\" -eq 2 ]; then\n    sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g;\
+        \ s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list\n  elif [ \"$attempt\" -eq\
+        \ 3 ]; then\n    sed -i 's#https://archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g; s#https://security.ubuntu.com/ubuntu#http://security.ubuntu.com/ubuntu#g'\
+        \ /etc/apt/sources.list\n  fi\n  apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update\
+        \ || true\n  if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends\
+        \ git curl ca-certificates build-essential python3 python3-dev python3-setuptools python3-pip python3-pytest pkg-config libboost-all-dev\
+        \ libssl-dev libsqlite3-dev libpcap-dev libgsl-dev libprotobuf-dev protobuf-compiler libxml2-dev libxslt1-dev libevent-dev graphviz\
+        \ doxygen time; then exit 0; fi\ndone\nexit 1\n"
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Authenticate exact historical build sources and preregistration receipt
+      shell: bash
+      run: "set -euo pipefail\ngit config --global --add safe.directory \"$GITHUB_WORKSPACE\"\ntest \"$(git rev-parse --is-shallow-repository)\"\
+        \ = false\nmkdir -p episode_output/p12r66_preflight p12r66_auth\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\n\
+        P=pathlib.Path\ndef need(c,m):\n if not c:raise RuntimeError(m)\narchives=[('hcraf_stage1am_f3_p12r_dev_collection_v05246_sources.zip','P12R_DEV_SOURCE_SHA256','HCRAF_F3_P12R_DEV_SOURCE_SHA256_v05246.json',False),('hcraf_stage1am_f3_p12r_direct_cost_native_v05266_sources.zip','P12R66_SOURCE_SHA256','HCRAF_F3_P12R_DIRECT_COST_NATIVE_SOURCE_SHA256_v05266.json',True)]\n\
+        for name,env,mn,native in archives:\n raw=P(name).read_bytes();need(hashlib.sha256(raw).hexdigest()==os.environ[env] and subprocess.check_output(['git','show','HEAD:'+name])==raw,'ARCHIVE_SHA:'+name)\n\
+        \ with zipfile.ZipFile(name) as z:\n  m=json.loads(z.read(mn));need(z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn},'MANIFEST:'+name)\n  need(all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready')),'LOCK:'+name)\n\
+        \  if native:need(m['pilot_cases_authorized']==30 and m['development_cases_conditional']==120 and m['confirmation_cases_authorized']==m['model_fits_authorized']==0\
+        \ and m['prereg_sha256']==os.environ['P12R66_PREREG_SHA256'] and m['Congestion'] is None and m['FutureCongestion'] is None,'NATIVE_LOCK')\n\
+        \  else:need(m['confirmation_cases_authorized']==0 and m['diagnostic_rows_authorized']==0,'HISTORICAL_BUILD_ONLY')\n  for n,h\
+        \ in m['files'].items():\n   q=pathlib.PurePosixPath(n);need(q.parts[:2]==('hcraf','episode') and '..' not in q.parts and not\
+        \ q.is_absolute() and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16),'PATH');b=z.read(n);d=P(n);need(hashlib.sha256(b).hexdigest()==h\
+        \ and not d.exists(),'MEMBER:'+n);d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n print('PASS_AUTHENTIC_SOURCE',name)\n\
+        PYCODE\ncurl --fail --silent --show-error --location --retry 3 --max-time 180 -H \"Authorization: Bearer $GH_TOKEN\" -H 'Accept:\
+        \ application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15250979168/zip'\
+        \ -o \"$P12R66_PREREG\"\necho \"$P12R66_PREREG_SHA256  $P12R66_PREREG\" | sha256sum -c -\n"
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Authenticate exact engineering wrapper
+      shell: bash
+      run: "set -euo pipefail\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\nP=pathlib.Path\nname='hcraf_stage1am_f3_p12r_main_native_v05272_sources.zip';mn='HCRAF_F3_P12R_MAIN_NATIVE_SOURCE_SHA256_v05272.json';b=P(name).read_bytes();assert\
+        \ hashlib.sha256(b).hexdigest()==os.environ['P12R72_SOURCE_SHA256'] and subprocess.check_output(['git','show','HEAD:'+name])==b\n\
+        with zipfile.ZipFile(name) as z:\n m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn}\n assert m['simulation_cases_authorized']==30 and m['official_labels_authorized']==m['model_fits_authorized']==m['heldout_rows_authorized']==0\n\
+        \ assert all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready','construct_validated','heldout_release_authorized','Stage1AO_or_NSGAIII_authorized','scope_amendment_approved','main_dataset_integration_validated','main_224_run_campaign_authorized'))\
+        \ and m['Congestion'] is None and m['FutureCongestion'] is None\n for n,h in m['files'].items():\n  q=pathlib.PurePosixPath(n);assert\
+        \ q.parts[:4]==('hcraf','episode','scripts','p12r72') and '..' not in q.parts and not q.is_absolute() and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)\n\
+        \  b=z.read(n);d=P(n);assert hashlib.sha256(b).hexdigest()==h and not d.exists();d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n\
+        print('PASS_P72_SOURCE')\nPYCODE\n"
+    - name: Authenticate committed v73 design, v74 DEV and v75 CONF source
+      shell: bash
+      run: "set -euo pipefail\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\nP=pathlib.Path\narchives=[('hcraf_stage1am_f3_p12r_original_srtt_prereg_v05273_sources.zip','P12R73_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_PREREG_SOURCE_SHA256_v05273.json','p12r73'),('hcraf_stage1am_f3_p12r_original_srtt_dev_v05274_sources.zip','P12R74_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_DEV_SOURCE_SHA256_v05274.json','p12r74'),('hcraf_stage1am_f3_p12r_original_srtt_confirm_v05275_sources.zip','P12R75_SOURCE_SHA256','HCRAF_F3_P12R_ORIGINAL_SRTT_CONFIRM_SOURCE_SHA256_v05275.json','p12r75')]\n\
+        locks={'Congestion': None, 'F3_ready': False, 'FutureCongestion': None, 'GO_FREEZE': False, 'Stage1AO_or_NSGAIII_authorized':\
+        \ False, 'construct_validated': False, 'heldout_release_authorized': False, 'main_224_run_campaign_authorized': False, 'main_dataset_integration_validated':\
+        \ False, 'scope_amendment_approved': False, 'training_ready': False}\nfor name,env,mn,folder in archives:\n b=P(name).read_bytes();assert\
+        \ hashlib.sha256(b).hexdigest()==os.environ[env] and b==subprocess.check_output(['git','show','HEAD:'+name])\n if folder=='p12r74':assert\
+        \ b==subprocess.check_output(['git','show','0263ea903e8999136585a8891c82ad76d392523b:'+name])\n if folder=='p12r73':assert b==subprocess.check_output(['git','show','ac31d7d4db414c51765b5233535b62072313d8e3:'+name])\n\
+        \ with zipfile.ZipFile(name) as z:\n  m=json.loads(z.read(mn));assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{mn}\n  assert all(m[k] is v for k,v in locks.items())\n  if folder=='p12r74':assert\
+        \ m['development_cases_authorized']==120 and m['normalization_fits_authorized']==1 and all(m[k]==0 for k in ('confirmation_cases_authorized','official_labels_authorized','heldout_rows_authorized','model_fits_authorized'))\n\
+        \  elif folder=='p12r75':assert m['confirmation_cases_authorized']==360 and m['normalization_sha256']=='ed0b97533956c4fb3b893b0be91cbf50c8b49964b20c26e658b913b8d525ef64'\
+        \ and m['parent_receipt_sha256']=='2e4c596753c80c090d9512bd2e0dfac3bd6ba29a81850678a6e3fa37abca63b8' and all(m[k]==0 for k in\
+        \ ('development_cases_authorized','normalization_fits_authorized','official_labels_authorized','heldout_rows_authorized','model_fits_authorized'))\n\
+        \  else:assert all(v==0 for k,v in m.items() if k.endswith('_authorized') and type(v) is int)\n  for n,h in m['files'].items():\n\
+        \   q=pathlib.PurePosixPath(n);assert q.parts[:4]==('hcraf','episode','scripts',folder) and '..' not in q.parts and not q.is_absolute()\
+        \ and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)\n   b=z.read(n);d=P(n);assert hashlib.sha256(b).hexdigest()==h and not\
+        \ d.exists();d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n print('PASS_EXACT_SOURCE',name)\nPYCODE\n"
+    - uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-p12r-original-srtt-confirm-auth-v05275-run-${{ github.run_id }}
+        path: conf_auth
+    - name: Verify preflight and patch CONF-only native guard
+      shell: bash
+      run: 'set -euo pipefail
+
+        python3 hcraf/episode/scripts/p12r75/confirm75.py patch --auth conf_auth
+
+        '
+    - name: Restore immutable original science-lock receipt
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-future-path-queue-pressure-prereg-v0520
+        run-id: '43567814962'
+        github-token: ${{ github.token }}
+        path: episode_output/v0526_preflight/lock_artifact
+    - name: Restore original P12K prereg receipt
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-p12k-prereg-v05225-run-45195251299
+        run-id: '45195251299'
+        github-token: ${{ github.token }}
+        path: p12v_auth_p12k_receipt
+    - name: Retrieve only the P12Z causal QC receipt artifact, not diagnostic rows
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-p12z-independent-native-nack-drop-causal-witness-v05245-run-45950796539
+        run-id: '45950796539'
+        github-token: ${{ github.token }}
+        path: p12r_auth_p12z
+    - name: Authenticate and restore immutable build inputs
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: 'set -euo pipefail
+
+        python3 hcraf/episode/scripts/restore_stage1am_f3_p12r_dev_v05246.py 2>&1 | tee episode_output/p12r66_preflight/restore.log
+
+        '
+    - name: Compile pinned native implementation without running simulations
+      shell: bash
+      run: 'set -euo pipefail
+
+        bash hcraf/episode/scripts/build_stage1am_f3_p12r_direct_cost_v05266.sh > episode_output/p12r66_preflight/build.log 2>&1 ||
+        { tail -100 episode_output/p12r66_preflight/build.log; exit 1; }
+
+        tail -30 episode_output/p12r66_preflight/build.log
+
+        echo "fc68f4bf36c94d366aae4b648a3abbbabfda66df7cf19957bc9164b48ca52bdb  episode_sources/ns-3/scratch/hcraf-stage1am-f3-p12r-direct-cost-v05266.cc"
+        | sha256sum -c -
+
+        '
+    - name: Record build environment and exact native hashes
+      shell: bash
+      run: 'set -euo pipefail
+
+        { uname -a; cat /etc/os-release; g++ --version; python3 --version; git rev-parse HEAD; sha256sum episode_sources/ns-3/build/scratch/hcraf-stage1am-f3-p12r-direct-cost-v05266
+        episode_sources/ns-3/scratch/hcraf-stage1am-f3-p12r-direct-cost-v05266.cc episode_sources/ns-3/src/ndnSIM/NFD/daemon/fw/forwarder.hpp
+        episode_sources/ns-3/src/ndnSIM/NFD/daemon/fw/forwarder.cpp; } > episode_output/p12r66_preflight/environment.txt
+
+        '
+    - name: Live guard all 60 cases before simulation; collect and seal fresh CONF
+      shell: bash
+      run: 'set -euo pipefail
+
+        python3 hcraf/episode/scripts/p12r75/confirm75.py run --auth conf_auth --ns3 episode_sources/ns-3 --out conf_block --block ${{
+        matrix.block }} 2>&1 | tee episode_output/p12r66_preflight/conf.log
+
+        '
+    - uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-f3-p12r-original-srtt-confirm-block-${{ matrix.block }}-v05275-run-${{ github.run_id }}
+        path: conf_block/
+        if-no-files-found: warn
+        retention-days: 90
+      if: always()
+    - uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-f3-p12r-original-srtt-confirm-logs-${{ matrix.block }}-v05275-run-${{ github.run_id }}
+        path: 'episode_output/p12r66_preflight/
+
+          episode_output/p12v_native_preflight/'
+        if-no-files-found: warn
+        retention-days: 90
+      if: always()
