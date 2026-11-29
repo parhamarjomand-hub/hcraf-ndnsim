@@ -1,0 +1,368 @@
+name: HCRAF F3 P12R Matched Tracker Nonce Recovery (v0.52.87)
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-f3-p12r-matched-tracker-nonce-recovery-v05287
+  cancel-in-progress: false
+env:
+  P12R_DEV_SOURCE_SHA256: d90d0766984ee1d9d2599b69655605c0cf08d16d3369d08ca7c729c58e8bed10
+  P12T_SOURCE_SHA256: 08b76621c5cb371fe04955d42b27f1a682f883f058ec06f050c60c42724fafa1
+  P12U_SOURCE_SHA256: 469afe7567e375db8d07d16802ddde6dbf68bfd1aadd15c4f7d6ddd3761b401d
+  P12V_SOURCE_SHA256: 871bcf33b5d3ed4745ccffc0b2529900b3e0987fffdde170656544d29174cf64
+  P12S_SOURCE_SHA256: 587d792d7e7e7f1837da8df0490b6fba5a0394248917ae2f0b570bb925b594e0
+  P12R_SOURCE_SHA256: dbb12863ca83c26b687b243211aaf698986b8d6f2f7b8656cffb06278751ae30
+  V05231_SOURCE_SHA256: f45e1e1b9dfa276568e9c3b6989dfec6496e8fc7e3d86e1b30d53963b549a265
+  V05225_SOURCE_SHA256: 13ff992e6be059e0ba8f92bb1cf97f76d5c3ed78fe259cfe43b78f47c01ce287
+  V0526_SOURCE_SHA256: bc18ad86a07036250b3ec488df90e7d1936706b56185fac0a942d4ca6bc08d63
+  V05216_SOURCE_SHA256: 33b4c9d18d1f0f3cef581ce4e2b8e983295eb678d67a3939a8b4faa786fcc0b5
+  V05218_SOURCE_SHA256: e4cf3e0b0784763746c3a690a9f716f70ecb27a5a88d9ac2a31fb798fa3992fb
+  V05219_SOURCE_SHA256: 72e46581c8124e83372fb84f5bf014637d44d1c61f990cb8d0582f04de14b96f
+  V05220_SOURCE_SHA256: 000f5d89c0490c46afdc5e4d741dcf85935e193f013dd37a4ed33299b7403082
+  V05221_SOURCE_SHA256: 21f0ac48cb825a97b8deb8bc8b2377483a1140fe9ffa2e0aaa32872e26451df2
+  V05222_SOURCE_SHA256: 351a57feec078bcadf9ba207087bb9774bee0c829aac38bacc5801ae810daddf
+  P12R66_SOURCE_SHA256: b242ab5941e4373105ac9c00c77a5f5d9dcf3caa4ed17f8c97d8bb4b5566cd20
+  P12R66_PREREG_SHA256: c747798391c9324867b94809c9a7e095eda081dc1bee9523be40896b3521a78a
+  P12R66_PREREG: p12r66_auth/prereg.zip
+  P12R66_FAILED_ZIP: p12r66_auth/failed.zip
+  P12R66_FAILED_SHA: 8abd79d7123d9789b8d29af5ddecf29dfe3fb0ec54f44d71d94a710c845e3cf0
+  PYTHONDONTWRITEBYTECODE: '1'
+  GH_TOKEN: ${{ github.token }}
+  V80_SOURCE_SHA: 5034e219e19c0e936aad70015d67ee5fcb13664bf08ee63728cf2c7229dfbd4a
+  V81_SOURCE_SHA: ccd28e36049321aa672ca3fb79dbe49d5781b218c252a71358c665991fa9dc85
+  V82_SOURCE_SHA: 10fca0e964f2b1f9748f5021942fc86580af1294204f1527a202802b44ef8f50
+  V83_SOURCE_SHA: 5bd1e2f725f4a51333e0d2a61c9dc2369f43c9081f6b62e135ab7ddffe174cab
+  V84_SOURCE_SHA: bf5b428de8590de25c8665008108e72893132806aa5a9015068d32cb59884ad4
+  V86_SOURCE_SHA: 31ddf15165580252ad130b6baabb8f1a1b4ca5877d3cfa70844007a285dd41ec
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 180
+    steps:
+    - name: Require first dispatch on main only
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$GITHUB_RUN_ATTEMPT" = 1
+        test "$GITHUB_RUN_NUMBER" = 1
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+    - name: Install historical pinned-build prerequisites
+      shell: bash
+      run: |
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+        sed -i '/focal-backports/d' /etc/apt/sources.list
+        sed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+        for attempt in 1 2 3; do
+          if [ "$attempt" -eq 2 ]; then
+            sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g; s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          elif [ "$attempt" -eq 3 ]; then
+            sed -i 's#https://archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g; s#https://security.ubuntu.com/ubuntu#http://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          fi
+          apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update || true
+          if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends git curl ca-certificates build-essential python3 python3-dev python3-setuptools python3-pip python3-pytest pkg-config libboost-all-dev libssl-dev libsqlite3-dev libpcap-dev libgsl-dev libprotobuf-dev protobuf-compiler libxml2-dev libxslt1-dev libevent-dev graphviz doxygen time; then exit 0; fi
+        done
+        exit 1
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Authenticate exact historical build sources and preregistration receipt
+      shell: bash
+      run: |
+        set -euo pipefail
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        test "$(git rev-parse --is-shallow-repository)" = false
+        mkdir -p episode_output/p12r66_preflight p12r66_auth
+        python3 - <<'PYCODE'
+        import hashlib,json,os,pathlib,stat,subprocess,zipfile
+        P=pathlib.Path
+        def need(c,m):
+         if not c:raise RuntimeError(m)
+        archives=[('hcraf_stage1am_f3_p12r_dev_collection_v05246_sources.zip','P12R_DEV_SOURCE_SHA256','HCRAF_F3_P12R_DEV_SOURCE_SHA256_v05246.json',False),('hcraf_stage1am_f3_p12r_direct_cost_native_v05266_sources.zip','P12R66_SOURCE_SHA256','HCRAF_F3_P12R_DIRECT_COST_NATIVE_SOURCE_SHA256_v05266.json',True)]
+        for name,env,mn,native in archives:
+         raw=P(name).read_bytes();need(hashlib.sha256(raw).hexdigest()==os.environ[env] and subprocess.check_output(['git','show','HEAD:'+name])==raw,'ARCHIVE_SHA:'+name)
+         with zipfile.ZipFile(name) as z:
+          m=json.loads(z.read(mn));need(z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{mn},'MANIFEST:'+name)
+          need(all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready')),'LOCK:'+name)
+          if native:need(m['pilot_cases_authorized']==30 and m['development_cases_conditional']==120 and m['confirmation_cases_authorized']==m['model_fits_authorized']==0 and m['prereg_sha256']==os.environ['P12R66_PREREG_SHA256'] and m['Congestion'] is None and m['FutureCongestion'] is None,'NATIVE_LOCK')
+          else:need(m['confirmation_cases_authorized']==0 and m['diagnostic_rows_authorized']==0,'HISTORICAL_BUILD_ONLY')
+          for n,h in m['files'].items():
+           q=pathlib.PurePosixPath(n);need(q.parts[:2]==('hcraf','episode') and '..' not in q.parts and not q.is_absolute() and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16),'PATH');b=z.read(n);d=P(n);need(hashlib.sha256(b).hexdigest()==h and not d.exists(),'MEMBER:'+n);d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)
+         print('PASS_AUTHENTIC_SOURCE',name)
+        PYCODE
+        curl --fail --silent --show-error --location --retry 3 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15250979168/zip' -o "$P12R66_PREREG"
+        echo "$P12R66_PREREG_SHA256  $P12R66_PREREG" | sha256sum -c -
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Authenticate immutable v80 candidate and v81 recovery overlay
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PYCODE'
+        import hashlib,os,pathlib,json,zipfile,subprocess
+        P=pathlib.Path; H=lambda b:hashlib.sha256(b).hexdigest()
+        name='hcraf_stage1am_f3_p12r_native_compile_v05280_sources.zip'
+        b=P(name).read_bytes();assert H(b)==os.environ['V80_SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+name])
+        subprocess.check_call(['git','merge-base','--is-ancestor','424d3cf5e8796cf4c4133c92313f2c58564d735b','HEAD'])
+        with zipfile.ZipFile(name) as z:
+         m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']=='HCRAF_V05280_COMPILE_ONLY' and m['simulation_cases_authorized']==0
+         assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+         for n,h in m['files'].items():assert pathlib.PurePosixPath(n).name==n and H(z.read(n))==h
+         z.extractall('compile_source')
+        pins=json.loads(P('compile_source/PINS.json').read_text());b=subprocess.check_output(['git','show','424d3cf5e8796cf4c4133c92313f2c58564d735b:hcraf_stage1am_f3_p12r_prospective_design_v05279_sources.zip']);assert H(b)==pins['v79_source_archive_sha256']
+        import io
+        with zipfile.ZipFile(io.BytesIO(b)) as z:assert H(z.read('tracker.hpp'))==pins['v79_tracker_sha256']
+        PYCODE
+        python3 - <<'PYCODE'
+        import hashlib,os,pathlib,json,zipfile,subprocess
+        P=pathlib.Path; H=lambda b:hashlib.sha256(b).hexdigest()
+        old='hcraf_stage1am_f3_p12r_native_compile_v05280_sources.zip'
+        commit='c3d8d60f9347512fcec10f0aef83ee93d39dbb5d'
+        subprocess.check_call(['git','merge-base','--is-ancestor',commit,'HEAD'])
+        assert P(old).read_bytes()==subprocess.check_output(['git','show',commit+':'+old])
+        name='hcraf_stage1am_f3_p12r_native_compile_recovery_v05281_sources.zip'
+        b=P(name).read_bytes();assert H(b)==os.environ['V81_SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+name])
+        with zipfile.ZipFile(name) as z:
+         m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']=='HCRAF_V05281_COMPILE_RECOVERY_ONLY' and m['simulation_cases_authorized']==0
+         assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+         for n,h in m['files'].items():assert pathlib.PurePosixPath(n).name==n and H(z.read(n))==h
+         z.extractall('recovery_source')
+        PYCODE
+    - name: Authenticate official v79 design and failed v80 namespace evidence
+      shell: bash
+      run: "set -euo pipefail\nmkdir -p v81_result\nbase=\"https://api.github.com/repos/$GITHUB_REPOSITORY/actions\"\ncurl\
+        \ --fail --silent --show-error --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" \"$base/runs/46228734813\" -o parent_run.json\n\
+        curl --fail --silent --show-error --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" \"$base/artifacts/15296572508\"\
+        \ -o parent_artifact.json\npython3 - <<'PYCODE'\nimport json\nr=json.load(open('parent_run.json'));a=json.load(open('parent_artifact.json'))\n\
+        assert r['id']==46228734813 and r['status']=='completed' and r['conclusion']=='success' and r['run_attempt']==1 and\
+        \ r['head_branch']=='main' and r['head_sha']=='424d3cf5e8796cf4c4133c92313f2c58564d735b' and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-prospective-design-v0.52.79.yml'\n\
+        assert a['id']==15296572508 and not a['expired'] and a['name']=='hcraf-f3-p12r-prospective-design-v05279-run-46228734813'\
+        \ and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==r['head_sha'] and a['digest']=='sha256:b2baa00a76aa204187536488cf704b9b7cdff43b117d4799604497c33f6dbd60'\n\
+        PYCODE\ncurl --fail --silent --show-error --location --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" \"$base/artifacts/15296572508/zip\"\
+        \ -o parent79.zip\npython3 -m unittest discover -s compile_source -v 2>&1 | tee v81_result/unit_tests.log\nfor std\
+        \ in c++11 c++14 c++17; do\n  g++ -std=$std -Wall -Wextra -Werror -O2 compile_source/test_tracker.cpp -o /tmp/hcraf80tracker\n\
+        \  /tmp/hcraf80tracker | tee -a v81_result/tracker_tests.log\ndone\npython3 compile_source/audit80.py prepare --parent\
+        \ parent79.zip --out v81_result \ncurl --fail --silent --show-error --retry 3 -H \"Authorization: Bearer $GH_TOKEN\"\
+        \ \"$base/runs/46230003757\" -o failed_run.json\ncurl --fail --silent --show-error --retry 3 -H \"Authorization: Bearer\
+        \ $GH_TOKEN\" \"$base/artifacts/15297243001\" -o failed_artifact.json\npython3 - <<'PYCODE'\nimport json\nr=json.load(open('failed_run.json'));a=json.load(open('failed_artifact.json'))\n\
+        assert r['id']==46230003757 and r['status']=='completed' and r['conclusion']=='failure' and r['run_attempt']==1 and\
+        \ r['head_branch']=='main' and r['head_sha']=='c3d8d60f9347512fcec10f0aef83ee93d39dbb5d' and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-native-compile-v0.52.80.yml'\n\
+        assert a['id']==15297243001 and not a['expired'] and a['name']=='hcraf-f3-p12r-native-compile-v05280-run-46230003757'\
+        \ and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==r['head_sha'] and a['digest']=='sha256:25a11adfc4e2c5f4b4408f6bac690317246d1ff368d9d01e9db3afd01b184127'\n\
+        PYCODE\ncurl --fail --silent --show-error --location --retry 3 -H \"Authorization: Bearer $GH_TOKEN\" \"$base/artifacts/15297243001/zip\"\
+        \ -o failed80.zip\npython3 -m unittest discover -s recovery_source -v 2>&1 | tee v81_result/recovery_tests.log\npython3\
+        \ recovery_source/recovery81.py recover --failed failed80.zip --out v81_result\n"
+    - name: Authenticate official v81 compile receipt and v82 fixture overlay
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p v82_result
+        base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46230845083" -o parent81_run.json
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15298673630" -o parent81_artifact.json
+        python3 - <<'PYCODE'
+        import hashlib,os,pathlib,json,zipfile,subprocess
+        P=pathlib.Path; H=lambda b:hashlib.sha256(b).hexdigest()
+        r=json.load(open('parent81_run.json'));a=json.load(open('parent81_artifact.json'));c='3e536db308a503faa6ebdf521b6c095a017ae428'
+        assert r['id']==46230845083 and r['status']=='completed' and r['conclusion']=='success' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']==c and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-native-compile-recovery-v0.52.81.yml'
+        assert a['id']==15298673630 and not a['expired'] and a['name']=='hcraf-f3-p12r-native-compile-recovery-v05281-run-46230845083' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==c and a['digest']=='sha256:909b12b5e1f2faf456ddcc4f1996a2d4d48f81924f26e1062b6880b407ebda47'
+        subprocess.check_call(['git','merge-base','--is-ancestor',c,'HEAD'])
+        old='hcraf_stage1am_f3_p12r_native_compile_recovery_v05281_sources.zip'
+        assert P(old).read_bytes()==subprocess.check_output(['git','show',c+':'+old])
+        name='hcraf_stage1am_f3_p12r_native_queue_fixture_v05282_sources.zip'
+        b=P(name).read_bytes();assert H(b)==os.environ['V82_SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+name])
+        with zipfile.ZipFile(name) as z:
+         m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']=='HCRAF_V05282_NATIVE_QUEUE_FIXTURE_ONLY' and m['simulation_cases_authorized']==0 and m['fixture_runs_authorized']==1
+         assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+         for n,h in m['files'].items():assert pathlib.PurePosixPath(n).name==n and H(z.read(n))==h
+         z.extractall('fixture_source')
+        PYCODE
+        curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15298673630/zip" -o parent81.zip
+        V82_PARENT="$PWD/parent81.zip" V82_CANDIDATE="$PWD/compile_source/native_candidate.cpp" python3 -m unittest discover -s fixture_source -v 2>&1 | tee v82_result/unit_tests.log
+        python3 fixture_source/audit82.py parent
+    - name: Authenticate official v82 fixture and v83 strategy overlay
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p v83_result
+        base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46246428624" -o parent82_run.json
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15304703442" -o parent82_artifact.json
+        python3 - <<'PYCODE'
+        import hashlib,os,pathlib,json,zipfile,subprocess
+        P=pathlib.Path; H=lambda b:hashlib.sha256(b).hexdigest()
+        r=json.load(open('parent82_run.json'));a=json.load(open('parent82_artifact.json'));c='8f3e0837433a74996314270a6025e460e67adf68'
+        assert r['id']==46246428624 and r['status']=='completed' and r['conclusion']=='success' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']==c and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-native-queue-fixture-v0.52.82.yml'
+        assert a['id']==15304703442 and not a['expired'] and a['name']=='hcraf-f3-p12r-native-queue-fixture-v05282-run-46246428624' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==c and a['digest']=='sha256:4530948531806ee2441c41c79a722a480d3f6b703e6e0d6c607da784018d4626'
+        subprocess.check_call(['git','merge-base','--is-ancestor',c,'HEAD'])
+        old='hcraf_stage1am_f3_p12r_native_queue_fixture_v05282_sources.zip'
+        assert P(old).read_bytes()==subprocess.check_output(['git','show',c+':'+old])
+        name='hcraf_stage1am_f3_p12r_native_strategy_fixture_v05283_sources.zip'
+        b=P(name).read_bytes();assert H(b)==os.environ['V83_SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+name])
+        with zipfile.ZipFile(name) as z:
+         m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']=='HCRAF_V05283_NATIVE_STRATEGY_G_FIXTURE_ONLY' and m['simulation_cases_authorized']==0 and m['fixture_runs_authorized']==1
+         assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+         for n,h in m['files'].items():assert pathlib.PurePosixPath(n).name==n and H(z.read(n))==h
+         z.extractall('strategy_source')
+        PYCODE
+        curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15304703442/zip" -o parent82.zip
+        V83_PARENT="$PWD/parent82.zip" V83_CANDIDATE="$PWD/compile_source/native_candidate.cpp" python3 -m unittest discover -s strategy_source -v 2>&1 | tee v83_result/unit_tests.log
+        python3 strategy_source/audit83.py parent
+    - name: Authenticate failed v83 and exact v84 recovery overlay
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p v84_result
+        base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46249850774" -o failed83_run.json
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15305659553" -o failed83_artifact.json
+        python3 - <<'PYCODE'
+        import hashlib,os,pathlib,json,zipfile,subprocess
+        P=pathlib.Path; H=lambda b:hashlib.sha256(b).hexdigest()
+        r=json.load(open('failed83_run.json'));a=json.load(open('failed83_artifact.json'));c='e0d331ef211151fd14c43443f54795bacb83826d'
+        assert r['id']==46249850774 and r['status']=='completed' and r['conclusion']=='failure' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']==c and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-native-strategy-fixture-v0.52.83.yml'
+        assert a['id']==15305659553 and not a['expired'] and a['name']=='hcraf-f3-p12r-native-strategy-fixture-v05283-run-46249850774' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==c and a['digest']=='sha256:95ba466d273d5dde841d8dbdedaa0f4d1f785b72e6ac9443d87858dc27887750'
+        subprocess.check_call(['git','merge-base','--is-ancestor',c,'HEAD'])
+        old='hcraf_stage1am_f3_p12r_native_strategy_fixture_v05283_sources.zip'
+        assert P(old).read_bytes()==subprocess.check_output(['git','show',c+':'+old])
+        name='hcraf_stage1am_f3_p12r_native_strategy_teardown_recovery_v05284_sources.zip'
+        b=P(name).read_bytes();assert H(b)==os.environ['V84_SOURCE_SHA'] and b==subprocess.check_output(['git','show','HEAD:'+name])
+        with zipfile.ZipFile(name) as z:
+         m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']=='HCRAF_V05284_TEARDOWN_RECOVERY_ONLY' and m['simulation_cases_authorized']==0 and m['fixture_runs_authorized']==1
+         assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+         for n,h in m['files'].items():assert pathlib.PurePosixPath(n).name==n and H(z.read(n))==h
+         z.extractall('recovery84_source')
+        PYCODE
+        curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15305659553/zip" -o failed83.zip
+        V84_FAILED="$PWD/failed83.zip" V83_CANDIDATE="$PWD/compile_source/native_candidate.cpp" python3 -m unittest discover -s recovery84_source -v 2>&1 | tee v84_result/unit_tests.log
+        python3 recovery84_source/audit84.py review
+    - name: Authenticate v84 and v85 and lock Engineering inputs without dispatch
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p v87_result
+        base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46254053558" -o parent84_run.json
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15308304738" -o parent84_artifact.json
+        python3 - <<'PYCODE'
+        import json,subprocess
+        r=json.load(open('parent84_run.json'));a=json.load(open('parent84_artifact.json'));c='8bee703f06362ab543f0cdd37cf99ab9dd035af0'
+        assert r['id']==46254053558 and r['status']=='completed' and r['conclusion']=='success' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']==c and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-native-strategy-teardown-recovery-v0.52.84.yml'
+        assert a['id']==15308304738 and not a['expired'] and a['name']=='hcraf-f3-p12r-native-strategy-teardown-recovery-v05284-run-46254053558' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==c and a['digest']=='sha256:4a37b6c2f61fa5906ecf3ddb1129741a245362c2976a216cac3710353391e758'
+        subprocess.check_call(['git','merge-base','--is-ancestor',c,'HEAD'])
+        PYCODE
+        curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15308304738/zip" -o parent84.zip
+        echo '4a37b6c2f61fa5906ecf3ddb1129741a245362c2976a216cac3710353391e758  parent84.zip' | sha256sum -c -
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46258879909" -o parent85_run.json
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15309451147" -o parent85_artifact.json
+        python3 - <<'PYCODE'
+        import json,subprocess
+        r=json.load(open('parent85_run.json'));a=json.load(open('parent85_artifact.json'));c='ef4f622185cd977f24b60171a6f7ffe09995f8dc'
+        assert r['id']==46258879909 and r['status']=='completed' and r['conclusion']=='success' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']==c and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-native-fixture-state-branch-join-v0.52.85.yml'
+        assert a['id']==15309451147 and not a['expired'] and a['name']=='hcraf-f3-p12r-native-fixture-state-branch-join-v05285-run-46258879909' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==c and a['digest']=='sha256:82b1ad173a1791ee43bba97781775ec5312594969aa0d5fed50cfbce45468ac0'
+        subprocess.check_call(['git','merge-base','--is-ancestor',c,'HEAD'])
+        PYCODE
+        curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15309451147/zip" -o parent85.zip
+        echo '82b1ad173a1791ee43bba97781775ec5312594969aa0d5fed50cfbce45468ac0  parent85.zip' | sha256sum -c -
+        python3 - <<'PYCODE'
+        import hashlib,json,os,pathlib,subprocess,zipfile
+        P=pathlib.Path;H=lambda b:hashlib.sha256(b).hexdigest()
+        for name,sha,folder,schema,fixtures,ref in [
+         ('hcraf_stage1am_f3_p12r_native_fixture_state_branch_join_v05285_sources.zip','ff70fb546038c22721b14f441e256fdf059ca3389b21834f1b4703e675fb013e','join_source','HCRAF_V05285_NATIVE_FIXTURE_STATE_BRANCH_JOIN_ONLY',0,'ef4f622185cd977f24b60171a6f7ffe09995f8dc'),
+         ('hcraf_stage1am_f3_p12r_matched_tracker_overhead_v05286_sources.zip',os.environ['V86_SOURCE_SHA'],'overhead_source','HCRAF_V05286_MATCHED_TRACKER_OVERHEAD_INPUT_LOCK_ONLY',6,'3e569988a143c4941e1ca2c8c84b1b6bc8e5bab8')]:
+         b=P(name).read_bytes();assert H(b)==sha and b==subprocess.check_output(['git','show',ref+':'+name]) and b==subprocess.check_output(['git','show','HEAD:'+name])
+         with zipfile.ZipFile(name) as z:
+          m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']==schema and m['simulation_cases_authorized']==0 and m['fixture_runs_authorized']==fixtures and m['official_labels_authorized']==0
+          assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+          for n,h in m['files'].items():assert P(n).name==n and H(z.read(n))==h
+          z.extractall(folder)
+        assert P('join_source/audit83.py').read_bytes()==P('strategy_source/audit83.py').read_bytes()
+        PYCODE
+        V86_PARENT85="$PWD/parent85.zip" V86_PARENT84="$PWD/parent84.zip" V86_PARENT81="$PWD/parent81.zip" V86_PARENT79="$PWD/parent79.zip" V86_CANDIDATE="$PWD/compile_source/native_candidate.cpp" python3 -m unittest discover -s overhead_source -v 2>&1 | tee v87_result/unit_tests.log
+        python3 overhead_source/audit86.py prepare --out v87_result
+    - name: Authenticate failed v86 and narrowly review management nonce divergence
+      shell: bash
+      run: |
+        set -euo pipefail
+        base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/runs/46259805601" -o failed86_run.json
+        curl --fail --silent --show-error --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15310738314" -o failed86_artifact.json
+        python3 - <<'PYCODE'
+        import hashlib,json,pathlib,subprocess,zipfile
+        P=pathlib.Path; H=lambda b:hashlib.sha256(b).hexdigest()
+        r=json.load(open('failed86_run.json'));a=json.load(open('failed86_artifact.json'));c='3e569988a143c4941e1ca2c8c84b1b6bc8e5bab8'
+        assert r['id']==46259805601 and r['status']=='completed' and r['conclusion']=='failure' and r['run_attempt']==1 and r['head_branch']=='main' and r['head_sha']==c and r['path']=='.github/workflows/hcraf-stage1am-f3-p12r-matched-tracker-overhead-v0.52.86.yml'
+        assert a['id']==15310738314 and not a['expired'] and a['name']=='hcraf-f3-p12r-matched-tracker-overhead-v05286-run-46259805601' and a['workflow_run']['id']==r['id'] and a['workflow_run']['head_sha']==c and a['digest']=='sha256:6d47a55e18304caae0ec4e39b48985689955c6b1e998ee2b836979e546696ce5'
+        subprocess.check_call(['git','merge-base','--is-ancestor',c,'HEAD'])
+        n='hcraf_stage1am_f3_p12r_matched_tracker_nonce_recovery_v05287_sources.zip'; b=P(n).read_bytes();assert H(b)=='d2869a683ce22853131000acaf0436b24785d7feb902684ce32a1b6629b08900' and b==subprocess.check_output(['git','show','HEAD:'+n])
+        with zipfile.ZipFile(n) as z:
+         m=json.loads(z.read('SOURCE_MANIFEST.json'));assert m['schema']=='HCRAF_V05287_NONCE_SCOPED_COMPARATOR_RECOVERY_ONLY' and m['simulation_cases_authorized']==0 and m['official_labels_authorized']==0 and m['fixture_runs_authorized']==6
+         assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+         for n,h in m['files'].items():assert P(n).name==n and H(z.read(n))==h
+         z.extractall('recovery87_source')
+        PYCODE
+        curl --fail --silent --show-error --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" "$base/artifacts/15310738314/zip" -o failed86.zip
+        echo '6d47a55e18304caae0ec4e39b48985689955c6b1e998ee2b836979e546696ce5  failed86.zip' | sha256sum -c -
+        V87_PARENT84="$PWD/parent84.zip" V87_FAILED86="$PWD/failed86.zip" python3 -m unittest discover -s recovery87_source -v 2>&1 | tee v87_result/recovery_unit_tests.log
+        python3 recovery87_source/audit87.py review
+    - name: Restore immutable original science-lock receipt
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-future-path-queue-pressure-prereg-v0520
+        run-id: '43567814962'
+        github-token: ${{ github.token }}
+        path: episode_output/v0526_preflight/lock_artifact
+    - name: Restore original P12K prereg receipt
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-p12k-prereg-v05225-run-45195251299
+        run-id: '45195251299'
+        github-token: ${{ github.token }}
+        path: p12v_auth_p12k_receipt
+    - name: Retrieve only the P12Z causal QC receipt artifact, not diagnostic rows
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-p12z-independent-native-nack-drop-causal-witness-v05245-run-45950796539
+        run-id: '45950796539'
+        github-token: ${{ github.token }}
+        path: p12r_auth_p12z
+    - name: Authenticate and restore immutable build inputs
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        python3 hcraf/episode/scripts/restore_stage1am_f3_p12r_dev_v05246.py 2>&1 | tee episode_output/p12r66_preflight/restore.log
+    - name: Build authenticated historical Native baseline first (no simulator execution)
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo '7d9743ac7078177945a73f1a983c401ffcf22631f68e4bacc26f780a2d89ccb1  hcraf/episode/scripts/build_stage1am_f3_p12r_direct_cost_v05266.sh' | sha256sum -c -
+        bash hcraf/episode/scripts/build_stage1am_f3_p12r_direct_cost_v05266.sh > v81_result/baseline_build.log 2>&1 || { tail -100 v81_result/baseline_build.log; exit 1; }
+        tail -30 v81_result/baseline_build.log
+    - name: Compile unchanged v86 fixture and run three fresh matched pairs only
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 recovery_source/recovery81.py install --out v81_result
+        python3 strategy_source/audit83.py install
+        python3 recovery84_source/audit84.py install
+        python3 overhead_source/audit86.py install
+        (cd episode_sources/ns-3 && python3 ./waf -j 2) > v87_result/fixture_build.log 2>&1 || { tail -100 v87_result/fixture_build.log; exit 1; }
+        tail -30 v87_result/fixture_build.log
+        { uname -a; cat /etc/os-release; g++ --version; python3 --version; git rev-parse HEAD; } > v87_result/environment.txt
+        python3 recovery87_source/audit87.py finish
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-matched-tracker-nonce-recovery-v05287-run-${{ github.run_id }}
+        path: |
+          v87_result/
+          episode_sources/ns-3/v83_fixture_raw/
+          episode_output/p12r66_preflight/
+        if-no-files-found: warn
+        retention-days: 90
