@@ -1,0 +1,85 @@
+name: HCRAF F3 P12R Approved DEV Gate Preflight Only (v0.53.05)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require first dispatch on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Authenticate immutable gate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY2'
+          import hashlib,json,pathlib,zipfile
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          p=pathlib.Path('hcraf_stage1am_f3_p12r_approved_dev_gate_preflight_v05305_sources.zip');assert H(p.read_bytes())=='f8c553bf5bd83e02b55ab05e298225f66fccfb504ed346ac56d8117a03f7c1ed'
+          with zipfile.ZipFile(p) as z:
+              m=json.loads(z.read('SOURCE_MANIFEST.json'))
+              assert m['schema']=='HCRAF_V05305_APPROVED_DEV_GATE_PREFLIGHT_ONLY' and m['simulation_cases_authorized']==0
+              assert len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+              for n,h in m['files'].items():
+                  assert pathlib.PurePosixPath(n).name==n and H(z.read(n))==h
+              z.extractall('gate105_source')
+          PY2
+      - name: Authenticate six official parent runs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/gate105_source"
+          python - <<'PY2'
+          import os,json,pathlib,subprocess,hashlib
+          import gate105 as a
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions'
+          def get(path,dest):
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','3','--max-time','300','-H','Authorization: Bearer '+os.environ['GH_TOKEN'],base+path,'-o',str(dest)],check=True)
+          root=pathlib.Path('parents');root.mkdir();origins={}
+          for v,(run,aid,head,digest,name) in sorted(a.PINS.items()):
+              rp=root/('run%d.json'%v);ap=root/('artifact%d.json'%v);zp=root/('parent%d.zip'%v)
+              get('/runs/'+str(run),rp);rr=json.loads(rp.read_text())
+              assert rr['id']==run and rr['status']=='completed' and rr['conclusion']=='success' and rr['head_branch']=='main' and rr['run_attempt']==1 and rr['head_sha']==head
+              get('/artifacts/'+str(aid),ap);aa=json.loads(ap.read_text())
+              assert aa['id']==aid and aa['name']==name and not aa['expired'] and aa['digest']=='sha256:'+digest and aa['workflow_run']['id']==run and aa['workflow_run']['head_sha']==head
+              get('/artifacts/'+str(aid)+'/zip',zp);assert hashlib.sha256(zp.read_bytes()).hexdigest()==digest
+              origins[str(v)]={'run':run,'artifact':aid,'head':head,'sha256':digest}
+              print('PASS_AUTHENTIC_PARENT',v,run,aid)
+          pathlib.Path('diagnostics').mkdir(exist_ok=True);a.dump(pathlib.Path('diagnostics/OFFICIAL_ORIGINS.json'),origins)
+          PY2
+      - name: Test approved gate on synthetic DEV summaries and replay historical Engineering only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export V105_PARENT_ROOT="$PWD/parents"
+          python -m unittest discover -s gate105_source -v 2>&1 | tee diagnostics/unit_tests.log
+          python gate105_source/gate105.py parents v105_result
+          python - <<'PY2'
+          import json,pathlib,hashlib
+          p=pathlib.Path('v105_result');r=json.loads((p/'RECEIPT.json').read_text())
+          for n in ('OFFICIAL_ORIGINS.json','unit_tests.log'):
+              b=pathlib.Path('diagnostics',n).read_bytes();(p/n).write_bytes(b);r['files'][n]=hashlib.sha256(b).hexdigest()
+          (p/'RECEIPT.json').write_text(json.dumps(r,indent=2,sort_keys=True)+'\n')
+          PY2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-approved-dev-gate-preflight-v05305-run-${{ github.run_id }}
+          path: |
+            v105_result/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 90
