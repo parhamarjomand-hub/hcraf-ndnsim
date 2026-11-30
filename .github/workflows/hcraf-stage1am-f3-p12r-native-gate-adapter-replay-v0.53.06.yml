@@ -1,0 +1,87 @@
+name: HCRAF F3 P12R Native Gate Adapter Engineering Replay Only (v0.53.06)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Require first dispatch on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Authenticate immutable gate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY2'
+          import hashlib,json,pathlib,zipfile
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          p=pathlib.Path('hcraf_stage1am_f3_p12r_native_gate_adapter_replay_v05306_sources.zip');assert H(p.read_bytes())=='f4c53fb514deef78639fcc0e79ba835a51082d45f13bc4b33a0dbb4425cad318'
+          with zipfile.ZipFile(p) as z:
+              m=json.loads(z.read('SOURCE_MANIFEST.json'))
+              assert m['schema']=='HCRAF_V05306_NATIVE_GATE_ADAPTER_REPLAY_ONLY' and m['simulation_cases_authorized']==0
+              assert len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+              for n,h in m['files'].items():
+                  assert pathlib.PurePosixPath(n).name==n and H(z.read(n))==h
+              z.extractall('adapter106_source')
+          PY2
+      - name: Authenticate ten official parent runs and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/adapter106_source"
+          python - <<'PY2'
+          import os,json,pathlib,subprocess,hashlib
+          import integrate106 as a
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions'
+          def get(path,dest):
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','3','--max-time','300','-H','Authorization: Bearer '+os.environ['GH_TOKEN'],base+path,'-o',str(dest)],check=True)
+          root=pathlib.Path('parents');root.mkdir();origins={}
+          for v,(run,aid,head,digest,name) in sorted(a.PINS.items()):
+              rp=root/('run%d.json'%v);ap=root/('artifact%d.json'%v);zp=root/('parent%d.zip'%v)
+              get('/runs/'+str(run),rp);rr=json.loads(rp.read_text())
+              assert rr['id']==run and rr['status']=='completed' and rr['conclusion']=='success' and rr['head_branch']=='main' and rr['run_attempt']==1 and rr['head_sha']==head
+              get('/artifacts/'+str(aid),ap);aa=json.loads(ap.read_text())
+              assert aa['id']==aid and aa['name']==name and not aa['expired'] and aa['digest']=='sha256:'+digest and aa['workflow_run']['id']==run and aa['workflow_run']['head_sha']==head
+              get('/artifacts/'+str(aid)+'/zip',zp);assert hashlib.sha256(zp.read_bytes()).hexdigest()==digest
+              origins[str(v)]={'run':run,'artifact':aid,'head':head,'sha256':digest}
+              print('PASS_AUTHENTIC_PARENT',v,run,aid)
+          pathlib.Path('diagnostics').mkdir(exist_ok=True);a.dump(pathlib.Path('diagnostics/OFFICIAL_ORIGINS.json'),origins)
+          PY2
+      - name: Replay Native State RNG and adapt historical Engineering summaries only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export V105_PARENT_ROOT="$PWD/parents"
+          command -v g++
+          g++ --version
+          python -m unittest discover -s adapter106_source -v 2>&1 | tee diagnostics/unit_tests.log
+          python adapter106_source/integrate106.py parents v106_result
+          python - <<'PY2'
+          import json,pathlib,hashlib
+          p=pathlib.Path('v106_result');r=json.loads((p/'RECEIPT.json').read_text())
+          for n in ('OFFICIAL_ORIGINS.json','unit_tests.log'):
+              b=pathlib.Path('diagnostics',n).read_bytes();(p/n).write_bytes(b);r['files'][n]=hashlib.sha256(b).hexdigest()
+          (p/'RECEIPT.json').write_text(json.dumps(r,indent=2,sort_keys=True)+'\n')
+          PY2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-native-gate-adapter-replay-v05306-run-${{ github.run_id }}
+          path: |
+            v106_result/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 90
