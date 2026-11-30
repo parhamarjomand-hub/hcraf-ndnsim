@@ -1,0 +1,96 @@
+name: HCRAF F3 P12R Historical State Source Replay Only (v0.52.96)
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-f3-p12r-historical-state-source-replay-v05296
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - name: First dispatch on main only
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$GITHUB_REF" = refs/heads/main
+
+        test "$GITHUB_RUN_ATTEMPT" = 1
+
+        test "$GITHUB_RUN_NUMBER" = 1
+
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+
+        '
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - name: Authenticate exact v96 source
+      shell: bash
+      run: "set -euo pipefail\ngit merge-base --is-ancestor 2e3d38b338e7b38fb4ab765fa125a14998489810\
+        \ HEAD\npython - <<'PYCODE'\nimport hashlib,json,pathlib,subprocess,zipfile\n\
+        p=pathlib.Path('hcraf_stage1am_f3_p12r_historical_state_source_replay_v05296_sources.zip');H=lambda\
+        \ b:hashlib.sha256(b).hexdigest()\nassert H(p.read_bytes())=='19e0f2fd1a2db45ffe549ea4167c0ca85429cec3f9900ef2935d05d8a735ce49'\
+        \ and p.read_bytes()==subprocess.check_output(['git','show','HEAD:'+p.name])\n\
+        with zipfile.ZipFile(p) as z:\n m=json.loads(z.read('SOURCE_MANIFEST.json'));assert\
+        \ m['schema']=='HCRAF_V05296_HISTORICAL_STATE_SOURCE_REPLAY_ONLY' and m['simulation_cases_authorized']==0\n\
+        \ assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))\
+        \ and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}\n for n,d\
+        \ in m['files'].items():assert pathlib.Path(n).name==n and H(z.read(n))==d\n\
+        \ z.extractall('review96_source')\nPYCODE\n"
+    - name: Authenticate exact official v90 v91 v92 and v95 artifacts
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: "set -euo pipefail\npython - <<'PYCODE'\nimport hashlib,json,os,pathlib,subprocess\n\
+        P=pathlib.Path;H=lambda b:hashlib.sha256(b).hexdigest()\nbase='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions'\n\
+        parents=[[90, 46288340508, 15322825845, 'e76e8ea203cc9bec0eda4c1e30b9645528685b2f',\
+        \ 'hcraf-f3-p12r-engineering-first-block-v05290-run-46288340508', '.github/workflows/hcraf-stage1am-f3-p12r-engineering-first-block-v0.52.90.yml',\
+        \ 'f4a99ff7fe9863c4413745334ee64438da363bbbdf1cecddc223c6767b4eb262'], [91,\
+        \ 46294455460, 15324318454, 'a55f636ee7ed9a0c5007be158f10acfb2b15fc97', 'hcraf-f3-p12r-engineering-remaining-v05291-run-46294455460',\
+        \ '.github/workflows/hcraf-stage1am-f3-p12r-engineering-remaining-v0.52.91.yml',\
+        \ 'd956a777b0c6d5f56f9591e816e975143e50a82a9abcd4b7b54741742ea25d58'], [92,\
+        \ 46304080082, 15326962454, '992107b7010c0a7a54af9b0dee0f03ff30635d4a', 'hcraf-f3-p12r-engineering-closure-v05292-run-46304080082',\
+        \ '.github/workflows/hcraf-stage1am-f3-p12r-engineering-closure-v0.52.92.yml',\
+        \ 'b8fe97d1c2ecb0c04f23e6c6d8a2348236682a0b2ddf244d24e6b49713ed8dc9'], [95,\
+        \ 46310055965, 15331130217, '2e3d38b338e7b38fb4ab765fa125a14998489810', 'hcraf-f3-p12r-recorder-header-recovery-v05295-run-46310055965',\
+        \ '.github/workflows/hcraf-stage1am-f3-p12r-recorder-header-recovery-v0.52.95.yml',\
+        \ 'b17435ec3bac698fd903fb539f8d3dae5dba865c5e73b11f73801f0c8be7eeb1']]\ndef\
+        \ get(path,dest):\n subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','3','--max-time','300','-H','Authorization:\
+        \ Bearer '+os.environ['GH_TOKEN'],base+path,'-o',str(dest)],check=True)\n\
+        for v,r,a,c,n,w,h in parents:\n rp=P('run%d.json'%v);ap=P('artifact%d.json'%v);z=P('parent%d.zip'%v)\n\
+        \ get('/runs/'+str(r),rp);get('/artifacts/'+str(a),ap)\n rr=json.loads(rp.read_text());aa=json.loads(ap.read_text());assert\
+        \ rr['id']==r and rr['status']=='completed' and rr['conclusion']=='success'\
+        \ and rr['run_attempt']==1 and rr['head_branch']=='main' and rr['head_sha']==c\
+        \ and rr['path']==w\n assert aa['id']==a and not aa['expired'] and aa['name']==n\
+        \ and aa['workflow_run']['id']==r and aa['workflow_run']['head_sha']==c and\
+        \ aa['digest']=='sha256:'+h\n get('/artifacts/'+str(a)+'/zip',z);assert H(z.read_bytes())==h\n\
+        \ print('PASS_AUTHENTIC_PARENT',v,r,a)\nPYCODE\n"
+    - name: Recover archived State and compile standalone replay of all 60 Engineering
+        cases
+      shell: bash
+      run: 'set -euo pipefail
+
+        mkdir -p diagnostics
+
+        g++ --version > diagnostics/compiler.txt
+
+        python review96_source/audit96.py 2>&1 | tee diagnostics/replay.log
+
+        '
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-historical-state-source-replay-v05296-run-${{ github.run_id
+          }}
+        path: 'v96_result/
+
+          diagnostics/'
+        if-no-files-found: warn
+        retention-days: 90
