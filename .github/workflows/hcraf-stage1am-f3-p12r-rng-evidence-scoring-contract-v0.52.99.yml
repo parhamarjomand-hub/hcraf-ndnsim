@@ -1,0 +1,89 @@
+name: HCRAF F3 P12R RNG Evidence and Scoring Contract Proposal Only (v0.52.99)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require first dispatch on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Authenticate exact v99 source package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY2'
+          import hashlib,json,pathlib,zipfile
+          p=pathlib.Path('hcraf_stage1am_f3_p12r_rng_evidence_scoring_contract_v05299_sources.zip')
+          H=lambda b:hashlib.sha256(b).hexdigest()
+          assert H(p.read_bytes())=='83774d5eaadb0b006c0d75b74341515032c7d4ad886725ce4778f751216294a4'
+          with zipfile.ZipFile(p) as z:
+              m=json.loads(z.read('SOURCE_MANIFEST.json'))
+              assert m['schema']=='HCRAF_V05299_RNG_EVIDENCE_SCORING_CONTRACT_PROPOSAL_ONLY' and m['simulation_cases_authorized']==0
+              assert len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}
+              for n,h in m['files'].items():
+                  q=pathlib.PurePosixPath(n)
+                  assert not q.is_absolute() and '..' not in q.parts and H(z.read(n))==h
+              z.extractall('review99_source')
+          PY2
+      - name: Authenticate official parents including uploaded v98 digest against GitHub API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY2'
+          import sys,os,json,pathlib,subprocess
+          sys.path.insert(0,'review99_source');import audit99 as a
+          base='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/actions'
+          def get(path,dest):
+              subprocess.run(['curl','--fail','--silent','--show-error','--location','--retry','3','--max-time','300','-H','Authorization: Bearer '+os.environ['GH_TOKEN'],base+path,'-o',str(dest)],check=True)
+          origins={}
+          for v,(run,aid,head,digest,root,receipt,status,count,prefix) in a.PINS.items():
+              rp=pathlib.Path('run%d.json'%v);ap=pathlib.Path('artifact%d.json'%v);zp=pathlib.Path('parent%d.zip'%v)
+              get('/runs/'+str(run),rp);rr=json.loads(rp.read_text())
+              assert rr['id']==run and rr['status']=='completed' and rr['conclusion']=='success' and rr['head_branch']=='main' and rr['run_attempt']==1
+              if head is not None: assert rr['head_sha']==head
+              name=prefix+'-run-'+str(run)
+              if aid is None:
+                  listing=pathlib.Path('v98_artifacts.json');get('/runs/'+str(run)+'/artifacts?per_page=100',listing)
+                  matches=[x for x in json.loads(listing.read_text())['artifacts'] if x['name']==name and not x['expired']]
+                  assert len(matches)==1;aid=matches[0]['id']
+              get('/artifacts/'+str(aid),ap);aa=json.loads(ap.read_text())
+              assert aa['id']==aid and aa['name']==name and not aa['expired'] and aa['digest']=='sha256:'+digest and aa['workflow_run']['id']==run and aa['workflow_run']['head_sha']==rr['head_sha']
+              get('/artifacts/'+str(aid)+'/zip',zp);a.auth(zp,v)
+              origins[str(v)]={'run':run,'artifact':aid,'head':rr['head_sha'],'sha256':digest}
+              print('PASS_AUTHENTIC_PARENT',v,run,aid)
+          pathlib.Path('diagnostics').mkdir(exist_ok=True);a.dump(pathlib.Path('diagnostics/OFFICIAL_ORIGINS.json'),origins)
+          PY2
+      - name: Replay RNG evidence and test synthetic scoring primitives only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          python -m unittest discover -s review99_source -v 2>&1 | tee diagnostics/unit_tests.log
+          python review99_source/audit99.py
+          python - <<'PY2'
+          import json,pathlib,hashlib
+          p=pathlib.Path('v99_result');r=json.loads((p/'RECEIPT.json').read_text());b=pathlib.Path('diagnostics/OFFICIAL_ORIGINS.json').read_bytes();(p/'OFFICIAL_ORIGINS.json').write_bytes(b);r['files']['OFFICIAL_ORIGINS.json']=hashlib.sha256(b).hexdigest();(p/'RECEIPT.json').write_text(json.dumps(r,indent=2,sort_keys=True)+'\n')
+          PY2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-rng-evidence-scoring-contract-v05299-run-${{ github.run_id }}
+          path: |
+            v99_result/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 90
