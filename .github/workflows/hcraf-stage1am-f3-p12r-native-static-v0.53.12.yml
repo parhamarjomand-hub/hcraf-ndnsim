@@ -1,0 +1,169 @@
+name: HCRAF F3 P12R Native Static Mapping Only (v0.53.12)
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v05312-native-static
+  cancel-in-progress: false
+env:
+  P12R_DEV_SOURCE_SHA256: d90d0766984ee1d9d2599b69655605c0cf08d16d3369d08ca7c729c58e8bed10
+  P12T_SOURCE_SHA256: 08b76621c5cb371fe04955d42b27f1a682f883f058ec06f050c60c42724fafa1
+  P12U_SOURCE_SHA256: 469afe7567e375db8d07d16802ddde6dbf68bfd1aadd15c4f7d6ddd3761b401d
+  P12V_SOURCE_SHA256: 871bcf33b5d3ed4745ccffc0b2529900b3e0987fffdde170656544d29174cf64
+  P12S_SOURCE_SHA256: 587d792d7e7e7f1837da8df0490b6fba5a0394248917ae2f0b570bb925b594e0
+  P12R_SOURCE_SHA256: dbb12863ca83c26b687b243211aaf698986b8d6f2f7b8656cffb06278751ae30
+  V05231_SOURCE_SHA256: f45e1e1b9dfa276568e9c3b6989dfec6496e8fc7e3d86e1b30d53963b549a265
+  V05225_SOURCE_SHA256: 13ff992e6be059e0ba8f92bb1cf97f76d5c3ed78fe259cfe43b78f47c01ce287
+  V0526_SOURCE_SHA256: bc18ad86a07036250b3ec488df90e7d1936706b56185fac0a942d4ca6bc08d63
+  V05216_SOURCE_SHA256: 33b4c9d18d1f0f3cef581ce4e2b8e983295eb678d67a3939a8b4faa786fcc0b5
+  V05218_SOURCE_SHA256: e4cf3e0b0784763746c3a690a9f716f70ecb27a5a88d9ac2a31fb798fa3992fb
+  V05219_SOURCE_SHA256: 72e46581c8124e83372fb84f5bf014637d44d1c61f990cb8d0582f04de14b96f
+  V05220_SOURCE_SHA256: 000f5d89c0490c46afdc5e4d741dcf85935e193f013dd37a4ed33299b7403082
+  V05221_SOURCE_SHA256: 21f0ac48cb825a97b8deb8bc8b2377483a1140fe9ffa2e0aaa32872e26451df2
+  V05222_SOURCE_SHA256: 351a57feec078bcadf9ba207087bb9774bee0c829aac38bacc5801ae810daddf
+  P12R66_SOURCE_SHA256: b242ab5941e4373105ac9c00c77a5f5d9dcf3caa4ed17f8c97d8bb4b5566cd20
+  P12R66_PREREG_SHA256: c747798391c9324867b94809c9a7e095eda081dc1bee9523be40896b3521a78a
+  P12R66_PREREG: p12r66_auth/prereg.zip
+  P12R66_FAILED_ZIP: p12r66_auth/failed.zip
+  P12R66_FAILED_SHA: 8abd79d7123d9789b8d29af5ddecf29dfe3fb0ec54f44d71d94a710c845e3cf0
+  PYTHONDONTWRITEBYTECODE: '1'
+  GH_TOKEN: ${{ github.token }}
+  V80_SOURCE_SHA: 5034e219e19c0e936aad70015d67ee5fcb13664bf08ee63728cf2c7229dfbd4a
+  V81_SOURCE_SHA: ccd28e36049321aa672ca3fb79dbe49d5781b218c252a71358c665991fa9dc85
+  V82_SOURCE_SHA: 10fca0e964f2b1f9748f5021942fc86580af1294204f1527a202802b44ef8f50
+  V83_SOURCE_SHA: 5bd1e2f725f4a51333e0d2a61c9dc2369f43c9081f6b62e135ab7ddffe174cab
+  V84_SOURCE_SHA: bf5b428de8590de25c8665008108e72893132806aa5a9015068d32cb59884ad4
+  V86_SOURCE_SHA: 31ddf15165580252ad130b6baabb8f1a1b4ca5877d3cfa70844007a285dd41ec
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 180
+    steps:
+    - name: Require first dispatch on main only
+      shell: bash
+      run: 'set -euo pipefail
+
+        test "$GITHUB_RUN_ATTEMPT" = 1
+
+        test "$GITHUB_RUN_NUMBER" = 1
+
+        test "$GITHUB_REF" = refs/heads/main
+
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+
+        '
+    - name: Install historical pinned-build prerequisites
+      shell: bash
+      run: "set -euo pipefail\nexport DEBIAN_FRONTEND=noninteractive\nsed -i '/focal-backports/d'\
+        \ /etc/apt/sources.list\nsed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g'\
+        \ /etc/apt/sources.list\nfor attempt in 1 2 3; do\n  if [ \"$attempt\" -eq\
+        \ 2 ]; then\n    sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g;\
+        \ s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g'\
+        \ /etc/apt/sources.list\n  elif [ \"$attempt\" -eq 3 ]; then\n    sed -i 's#https://archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g;\
+        \ s#https://security.ubuntu.com/ubuntu#http://security.ubuntu.com/ubuntu#g'\
+        \ /etc/apt/sources.list\n  fi\n  apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25\
+        \ -o Acquire::https::Timeout=25 update || true\n  if apt-get -o Acquire::Retries=2\
+        \ -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends\
+        \ git curl ca-certificates build-essential python3 python3-dev python3-setuptools\
+        \ python3-pip python3-pytest pkg-config libboost-all-dev libssl-dev libsqlite3-dev\
+        \ libpcap-dev libgsl-dev libprotobuf-dev protobuf-compiler libxml2-dev libxslt1-dev\
+        \ libevent-dev graphviz doxygen time; then exit 0; fi\ndone\nexit 1\n"
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Verify v112 archive and parent metadata; run offline tests
+      shell: bash
+      run: "set -euo pipefail\nmkdir -p v112_result v81_result\nprintf '%s  %s\\n'\
+        \ '97147cc4d29fc363834b4f0384745090415b810296f6374cdae73fecd482c906' 'hcraf_stage1am_f3_p12r_native_static_v05312_sources.zip'\
+        \ | sha256sum -c -\npython3 - <<'PYCODE'\nimport zipfile,json,hashlib,pathlib\n\
+        with zipfile.ZipFile('hcraf_stage1am_f3_p12r_native_static_v05312_sources.zip')\
+        \ as z:\n m=json.loads(z.read('SOURCE_MANIFEST.json'));assert z.testzip()\
+        \ is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'SOURCE_MANIFEST.json'}\n\
+        \ assert all(pathlib.Path(k).name==k and hashlib.sha256(z.read(k)).hexdigest()==v\
+        \ for k,v in m['files'].items());z.extractall('v112_source')\nPYCODE\nbase=\"\
+        https://api.github.com/repos/$GITHUB_REPOSITORY/actions\"\ncurl -fsSL -H \"\
+        Authorization: Bearer $GH_TOKEN\" \"$base/runs/46828822902\" -o v112_result/parent_run.json\n\
+        curl -fsSL -H \"Authorization: Bearer $GH_TOKEN\" \"$base/artifacts/15579680191\"\
+        \ -o v112_result/parent_artifact.json\npython3 - <<'PYCODE'\nimport json\n\
+        r=json.load(open('v112_result/parent_run.json'));a=json.load(open('v112_result/parent_artifact.json'));assert\
+        \ r['id']==46828822902 and r['conclusion']=='success' and r['run_attempt']==1\
+        \ and r['head_branch']=='main' and r['head_sha']=='8d47bd138433062ef2217ae246e784285376c340';assert\
+        \ a['id']==15579680191 and a['workflow_run']['id']==r['id'] and a['digest']=='sha256:eebb5d95ce2937f4c07549a1003e58b82f51ca622f87cb909ec14eabba44b236'\n\
+        PYCODE\n(cd v112_source && python3 -m unittest -v test_audit112 test_scope111)\
+        \ 2>&1 | tee v112_result/unit_tests.log\n"
+    - name: Authenticate exact historical build sources and preregistration receipt
+      shell: bash
+      run: "set -euo pipefail\ngit config --global --add safe.directory \"$GITHUB_WORKSPACE\"\
+        \ntest \"$(git rev-parse --is-shallow-repository)\" = false\nmkdir -p episode_output/p12r66_preflight\
+        \ p12r66_auth\npython3 - <<'PYCODE'\nimport hashlib,json,os,pathlib,stat,subprocess,zipfile\n\
+        P=pathlib.Path\ndef need(c,m):\n if not c:raise RuntimeError(m)\narchives=[('hcraf_stage1am_f3_p12r_dev_collection_v05246_sources.zip','P12R_DEV_SOURCE_SHA256','HCRAF_F3_P12R_DEV_SOURCE_SHA256_v05246.json',False),('hcraf_stage1am_f3_p12r_direct_cost_native_v05266_sources.zip','P12R66_SOURCE_SHA256','HCRAF_F3_P12R_DIRECT_COST_NATIVE_SOURCE_SHA256_v05266.json',True)]\n\
+        for name,env,mn,native in archives:\n raw=P(name).read_bytes();need(hashlib.sha256(raw).hexdigest()==os.environ[env]\
+        \ and subprocess.check_output(['git','show','HEAD:'+name])==raw,'ARCHIVE_SHA:'+name)\n\
+        \ with zipfile.ZipFile(name) as z:\n  m=json.loads(z.read(mn));need(z.testzip()\
+        \ is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{mn},'MANIFEST:'+name)\n\
+        \  need(all(m[k] is False for k in ('F3_ready','GO_FREEZE','training_ready')),'LOCK:'+name)\n\
+        \  if native:need(m['pilot_cases_authorized']==30 and m['development_cases_conditional']==120\
+        \ and m['confirmation_cases_authorized']==m['model_fits_authorized']==0 and\
+        \ m['prereg_sha256']==os.environ['P12R66_PREREG_SHA256'] and m['Congestion']\
+        \ is None and m['FutureCongestion'] is None,'NATIVE_LOCK')\n  else:need(m['confirmation_cases_authorized']==0\
+        \ and m['diagnostic_rows_authorized']==0,'HISTORICAL_BUILD_ONLY')\n  for n,h\
+        \ in m['files'].items():\n   q=pathlib.PurePosixPath(n);need(q.parts[:2]==('hcraf','episode')\
+        \ and '..' not in q.parts and not q.is_absolute() and chr(92) not in n and\
+        \ not stat.S_ISLNK(z.getinfo(n).external_attr>>16),'PATH');b=z.read(n);d=P(n);need(hashlib.sha256(b).hexdigest()==h\
+        \ and not d.exists(),'MEMBER:'+n);d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)\n\
+        \ print('PASS_AUTHENTIC_SOURCE',name)\nPYCODE\ncurl --fail --silent --show-error\
+        \ --location --retry 3 --max-time 180 -H \"Authorization: Bearer $GH_TOKEN\"\
+        \ -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15250979168/zip'\
+        \ -o \"$P12R66_PREREG\"\necho \"$P12R66_PREREG_SHA256  $P12R66_PREREG\" |\
+        \ sha256sum -c -\n"
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Restore immutable original science-lock receipt
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-future-path-queue-pressure-prereg-v0520
+        run-id: '43567814962'
+        github-token: ${{ github.token }}
+        path: episode_output/v0526_preflight/lock_artifact
+    - name: Restore original P12K prereg receipt
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-p12k-prereg-v05225-run-45195251299
+        run-id: '45195251299'
+        github-token: ${{ github.token }}
+        path: p12v_auth_p12k_receipt
+    - name: Retrieve only the P12Z causal QC receipt artifact, not diagnostic rows
+      uses: actions/download-artifact@v4
+      with:
+        name: hcraf-f3-p12z-independent-native-nack-drop-causal-witness-v05245-run-45950796539
+        run-id: '45950796539'
+        github-token: ${{ github.token }}
+        path: p12r_auth_p12z
+    - name: Authenticate and restore immutable build inputs
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: 'set -euo pipefail
+
+        python3 hcraf/episode/scripts/restore_stage1am_f3_p12r_dev_v05246.py 2>&1
+        | tee episode_output/p12r66_preflight/restore.log
+
+        '
+    - name: Install event-loop guard before historical compile
+      shell: bash
+      run: "set -euo pipefail\npython3 v112_source/audit112.py install\n echo '7d9743ac7078177945a73f1a983c401ffcf22631f68e4bacc26f780a2d89ccb1\
+        \  hcraf/episode/scripts/build_stage1am_f3_p12r_direct_cost_v05266.sh' | sha256sum\
+        \ -c -\nbash hcraf/episode/scripts/build_stage1am_f3_p12r_direct_cost_v05266.sh\
+        \ > v112_result/build.log 2>&1 || { tail -100 v112_result/build.log; exit\
+        \ 1; }\n(cd episode_sources/ns-3 && python3 ./waf -j 2) >> v112_result/build.log\
+        \ 2>&1\npython3 v112_source/audit112.py finish\n"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-native-static-v05312-run-${{ github.run_id }}
+        path: v112_result/
+        if-no-files-found: warn
+        retention-days: 90
