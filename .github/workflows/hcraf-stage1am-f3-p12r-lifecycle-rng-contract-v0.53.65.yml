@@ -1,4 +1,4 @@
-name: HCRAF F3 P12R Lifecycle RNG Contract (v0.53.65)
+name: HCRAF F3 P12R Lifecycle RNG Contract (v0.53.65.1)
 on:
   workflow_dispatch: {}
 permissions:
@@ -38,7 +38,7 @@ jobs:
           python3 - <<'PYCODE'
           import hashlib,json,pathlib,stat,subprocess,zipfile
           f='hcraf_stage1am_f3_p12r_lifecycle_rng_contract_v05365_sources.zip'
-          assert subprocess.check_output(['git','show','HEAD:'+f])==pathlib.Path(f).read_bytes()
+          assert subprocess.check_output(['git','-c','safe.directory='+str(pathlib.Path.cwd().resolve()),'show','HEAD:'+f])==pathlib.Path(f).read_bytes()
           with zipfile.ZipFile(f) as z:
               m=json.loads(z.read('MANIFEST165.json')); names=z.namelist()
               assert len(names)==len(set(names)) and set(names)==set(m['files'])|{'MANIFEST165.json'} and z.testzip() is None
@@ -89,7 +89,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hcraf-f3-p12r-lifecycle-rng-contract-v05365-${{ github.run_id }}
+          name: hcraf-f3-p12r-lifecycle-rng-contract-v05365-1-${{ github.run_id }}
           path: v165_result/
           if-no-files-found: error
           retention-days: 90
