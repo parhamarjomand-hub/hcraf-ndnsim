@@ -1,0 +1,84 @@
+name: HCRAF F3 P12R Warmup ELF Source Audit (v0.53.64)
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Require audit-only main dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          for k in HCRAF123_AUTHORIZATION HCRAF147_APPROVAL HCRAF149_APPROVAL HCRAF147_RELEASE_BINDING HCRAF135_APPROVAL HCRAF140_APPROVAL HCRAF142_APPROVAL HCRAF160_AUTHORIZATION HCRAF161_AUTHORIZATION HCRAF162_AUTHORIZATION HCRAF163_AUTHORIZATION HCRAF164_AUTHORIZATION HCRAF160_APPROVAL HCRAF161_APPROVAL HCRAF162_APPROVAL HCRAF163_APPROVAL HCRAF164_APPROVAL; do test -z "${!k:-}"; done
+      - uses: actions/checkout@v4
+      - name: Verify sealed v164 source and new offline controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'd53e9f6d61f322a37aaa248eeb38a3c9cc5d9dbdfe2bba0f3f8946d18a898302  hcraf_stage1am_f3_p12r_warmup_elf_source_audit_v05364_sources.zip' | sha256sum -c -
+          python3 - <<'PYCODE'
+          import hashlib,json,pathlib,stat,subprocess,zipfile
+          f='hcraf_stage1am_f3_p12r_warmup_elf_source_audit_v05364_sources.zip'
+          assert subprocess.check_output(['git','show','HEAD:'+f])==pathlib.Path(f).read_bytes()
+          with zipfile.ZipFile(f) as z:
+              m=json.loads(z.read('MANIFEST164.json')); names=z.namelist()
+              assert len(names)==len(set(names)) and set(names)==set(m['files'])|{'MANIFEST164.json'} and z.testzip() is None
+              assert m['execution_authorized'] is False and m['engineering_execution_authorized'] is False and m['train_execution_authorized'] is False and m['simulator_invocations']==0
+              for n,h in m['files'].items():
+                  q=pathlib.PurePosixPath(n)
+                  assert not q.is_absolute() and '..' not in q.parts and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)
+                  assert hashlib.sha256(z.read(n)).hexdigest()==h
+              z.extractall('v164_source')
+          PYCODE
+          mkdir -p v164_result
+          (cd v164_source && python3 -B test164.py) 2>&1 | tee v164_result/tests164.log
+      - name: Retrieve exact v163 official metadata and ELF archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v164_input v164_result/official
+          base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          fetch() { curl --fail --silent --show-error --location --retry 2 --max-time 900 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$1" -o "$2"; }
+          fetch "$base/runs/47371115568" v164_result/official/run.json
+          fetch "$base/artifacts/15864155303" v164_result/official/report.json
+          fetch "$base/artifacts/15861569949" v164_result/official/elf.json
+          python3 -B - <<'PYCODE'
+          import sys,pathlib
+          sys.path.insert(0,'v164_source');import audit164 as a
+          p=pathlib.Path('v164_result/official');a.official(*(a.obj((p/n).read_bytes()) for n in ('run.json','report.json','elf.json')))
+          PYCODE
+          fetch "$base/artifacts/15864155303/zip" v164_input/report.zip
+          fetch "$base/artifacts/15861569949/zip" v164_input/elf.zip
+      - name: Independently audit v163 binary archive and selected source only
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v readelf
+          command -v objdump
+          python3 -B v164_source/audit164.py --report v164_input/report.zip --elf v164_input/elf.zip --metadata v164_result/official --out v164_result
+      - name: Preserve incomplete state and next gate
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v164_result
+          if [ ! -f v164_result/RECEIPT164.json ]; then
+            printf '%s\n' '{"version":"0.53.64","status":"BLOCKED_INCOMPLETE_STATIC_AUDIT","native_full_compile_verified":false,"elf_bundle_verified":false,"F3_ready":false,"GO_FREEZE":false,"freeze_approved":false,"training_ready":false,"engineering_execution_authorized":false,"train_execution_authorized":false,"main_224_run_campaign_authorized":false,"heldout_release_authorized":false,"Stage1AO_or_NSGAIII_authorized":false,"scientific_acceptance":false,"independent_human_review_completed":false,"main_dataset_integration_validated":false,"native_main_map_verified":false,"full_rng_namespace_verified":false,"full_mutator_graph_verified":false,"entropy_independence_verified":false,"management_response_coverage_verified":false,"runner_execution_ready":false,"real_126_trace_composition_verified":false,"event_loop_authorized":false,"warmup_execution_authorized":false,"entropy_control_implemented":false,"entry_hooks_runtime_verified":false,"full_call_graph_verified":false,"runtime_abi_verified":false,"elf_executed":false,"Congestion":null,"FutureCongestion":null,"official_labels":0,"simulator_invocations":0,"new_simulator_invocations":0}' > v164_result/RECEIPT164.json
+          fi
+          if [ -f v164_source/NEXT_GATE164_FA.md ]; then cp v164_source/NEXT_GATE164_FA.md v164_result/; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-warmup-elf-source-audit-v05364-${{ github.run_id }}
+          path: v164_result/
+          if-no-files-found: error
+          retention-days: 90
