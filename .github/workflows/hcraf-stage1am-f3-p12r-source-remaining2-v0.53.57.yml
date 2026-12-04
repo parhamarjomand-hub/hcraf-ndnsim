@@ -1,0 +1,57 @@
+name: HCRAF F3 P12R Source Remaining2 (v0.53.57)
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hcraf-source-remaining2-v157
+  cancel-in-progress: false
+jobs:
+  source-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify sealed recovery and original partial-audit receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          python3 - <<'PYCODE'
+          import zipfile, hashlib, json, pathlib
+          p=pathlib.Path('hcraf_stage1am_f3_p12r_source_remaining2_v05357_sources.zip')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='c4eb70db5601ca81cffee0215831426af3f956afa7054b2edae8a3f767477c6b'
+          with zipfile.ZipFile(p) as z:
+              m=json.loads(z.read('MANIFEST157.json'))
+              assert len(m)==18 and set(z.namelist())==set(m)|{'MANIFEST157.json'} and len(z.namelist())==len(m)+1
+              for n,d in m.items():
+                  q=pathlib.PurePosixPath(n)
+                  assert not q.is_absolute() and '..' not in q.parts and str(q)==n
+                  assert hashlib.sha256(z.read(n)).hexdigest()==d
+              pathlib.Path('v157_source').mkdir(exist_ok=False)
+              z.extractall('v157_source')
+          PYCODE
+      - name: Test recovery scope and historical drift preservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v157_source/test156.py
+          python3 -B v157_source/test157.py
+      - name: Capture only missing NFD and ndn-cxx; preserve historical comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v157_source/recover157.py capture-missing v157_result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-source-remaining2-v05357-${{ github.run_id }}
+          path: |
+            v157_source/AUDIT157.json
+            v157_result/
+          if-no-files-found: warn
+          retention-days: 90
