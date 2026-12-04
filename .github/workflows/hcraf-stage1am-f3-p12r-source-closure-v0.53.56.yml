@@ -1,0 +1,59 @@
+name: HCRAF F3 P12R Source Closure Evidence (v0.53.56)
+'on':
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hcraf-source-closure-v156
+  cancel-in-progress: false
+jobs:
+  source-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source-only scope and sealed package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          python3 - <<'PY'
+          import zipfile, hashlib, json, pathlib
+          p=pathlib.Path('hcraf_stage1am_f3_p12r_source_closure_v05356_sources.zip')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='a2e5d657f193b4a374eae192672dbef3af5ee684c462a53d242911f371768a44'
+          with zipfile.ZipFile(p) as z:
+              m=json.loads(z.read('MANIFEST156.json'))
+              assert len(m)==15 and set(z.namelist())==set(m)|{'MANIFEST156.json'} and len(z.namelist())==16
+              for n,h in m.items():
+                  q=pathlib.PurePosixPath(n)
+                  assert not q.is_absolute() and '..' not in q.parts and str(q)==n
+                  assert hashlib.sha256(z.read(n)).hexdigest()==h
+              pathlib.Path('v156_source').mkdir(exist_ok=False)
+              z.extractall('v156_source')
+          PY
+      - name: Offline source review and tests (no simulation)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v156_source/test156.py
+          python3 -B v156_source/review156.py
+      - name: Capture exact pinned upstream trees and lexical source evidence only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v156_source/source156.py capture v156_result
+      - name: Upload available source evidence even on failure
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-source-closure-v05356-${{ github.run_id }}
+          path: |
+            v156_source/REVIEW156.json
+            v156_source/test156.log
+            v156_result/
+          if-no-files-found: warn
+          retention-days: 90
