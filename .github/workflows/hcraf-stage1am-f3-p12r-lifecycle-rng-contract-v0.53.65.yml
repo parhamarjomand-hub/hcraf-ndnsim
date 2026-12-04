@@ -1,4 +1,4 @@
-name: HCRAF F3 P12R Lifecycle RNG Contract (v0.53.65.1)
+name: HCRAF F3 P12R Lifecycle RNG Contract (v0.53.65.2)
 on:
   workflow_dispatch: {}
 permissions:
@@ -34,11 +34,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Ubuntu 20.04 Git may reject command-scope safe.directory.
+          # Use an isolated HOME and global config for this step only.
+          repo_dir="$(pwd -P)"
+          test "$repo_dir" = "$(cd "$GITHUB_WORKSPACE" && pwd -P)"
+          git_home="$(mktemp -d)"
+          trap 'rm -rf -- "$git_home"' EXIT
+          export HOME="$git_home"
+          unset XDG_CONFIG_HOME GIT_CONFIG_GLOBAL
+          git config --global --add safe.directory "$repo_dir"
+          test "$(git config --global --get-all safe.directory)" = "$repo_dir"
+          git --version
+          test "$(git rev-parse --show-toplevel)" = "$repo_dir"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo '39d59eac607f50a254ebb60d59fbc4e4419e93380acff4ab88442e5ec5c60e4a  hcraf_stage1am_f3_p12r_lifecycle_rng_contract_v05365_sources.zip' | sha256sum -c -
           python3 - <<'PYCODE'
           import hashlib,json,pathlib,stat,subprocess,zipfile
           f='hcraf_stage1am_f3_p12r_lifecycle_rng_contract_v05365_sources.zip'
-          assert subprocess.check_output(['git','-c','safe.directory='+str(pathlib.Path.cwd().resolve()),'show','HEAD:'+f])==pathlib.Path(f).read_bytes()
+          assert subprocess.check_output(['git','show','HEAD:'+f])==pathlib.Path(f).read_bytes()
           with zipfile.ZipFile(f) as z:
               m=json.loads(z.read('MANIFEST165.json')); names=z.namelist()
               assert len(names)==len(set(names)) and set(names)==set(m['files'])|{'MANIFEST165.json'} and z.testzip() is None
@@ -89,7 +102,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hcraf-f3-p12r-lifecycle-rng-contract-v05365-1-${{ github.run_id }}
+          name: hcraf-f3-p12r-lifecycle-rng-contract-v05365-2-${{ github.run_id }}
           path: v165_result/
           if-no-files-found: error
           retention-days: 90
