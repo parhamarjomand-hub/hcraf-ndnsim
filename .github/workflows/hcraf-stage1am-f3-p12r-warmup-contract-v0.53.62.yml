@@ -1,0 +1,69 @@
+name: HCRAF F3 P12R Warmup Contract (v0.53.62)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contract-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require audit-only main dispatch and exact sealed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          echo 'ca49da83449624d011e5eb937e2bf9cc118f18b37f0d002f6dd090873b15ecb3  hcraf_stage1am_f3_p12r_warmup_contract_v05362_sources.zip' | sha256sum -c -
+          python3 -B - <<'PYCODE'
+          import json,hashlib,zipfile,pathlib,stat,subprocess
+          n='hcraf_stage1am_f3_p12r_warmup_contract_v05362_sources.zip'
+          assert pathlib.Path(n).read_bytes()==subprocess.check_output(['git','show','HEAD:'+n])
+          with zipfile.ZipFile(n) as z:
+              m=json.loads(z.read('MANIFEST162.json'))
+              assert m['execution_authorized'] is False
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist())) and set(z.namelist())==set(m['files'])|{'MANIFEST162.json'}
+              for n,h in m['files'].items():
+                  p=pathlib.PurePosixPath(n)
+                  assert not p.is_absolute() and '..' not in p.parts and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)
+                  assert hashlib.sha256(z.read(n)).hexdigest()==h
+              z.extractall('v162_source')
+          PYCODE
+      - name: Bind exact official parent metadata without executing parent ELF
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v162_result
+          gh api repos/parhamarjomand-hub/hcraf-ndnsim/actions/runs/47367384879 > v162_result/parent_run.json
+          gh api repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/15856982157 > v162_result/parent_artifact.json
+          python3 -B - <<'PYCODE'
+          import json,pathlib
+          p=pathlib.Path('v162_result'); r=json.loads((p/'parent_run.json').read_bytes()); a=json.loads((p/'parent_artifact.json').read_bytes())
+          assert r['id']==47367384879 and r['conclusion']=='success' and r['head_sha']=='0821362248b43ff35b3e6a71428c3ba5e8f7cacd' and r['head_branch']=='main'
+          assert a['id']==15856982157 and a['workflow_run']['id']==r['id'] and a['digest']=='sha256:59d6f7134a7e99392d7a08262ec597a0e288194e4586e71e34b5e655cb95bd56'
+          PYCODE
+      - name: Audit design and source evidence only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v162_source/test162.py 2>&1 | tee v162_result/tests162.log
+          python3 -B v162_source/audit162.py v162_result
+      - name: Preserve incomplete state
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p v162_result
+          if [ ! -f v162_result/RECEIPT162.json ]; then
+            printf '%s\n' '{"status":"BLOCKED_INCOMPLETE_DESIGN_AUDIT","F3_ready":false,"GO_FREEZE":false,"training_ready":false,"event_loop_authorized":false,"engineering_execution_authorized":false,"train_execution_authorized":false,"heldout_release_authorized":false,"Stage1AO_or_NSGAIII_authorized":false,"Congestion":null,"FutureCongestion":null,"official_labels":0,"simulator_invocations":0}' > v162_result/INCOMPLETE.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-warmup-contract-v05362-${{ github.run_id }}
+          path: v162_result/
+          if-no-files-found: error
