@@ -1,0 +1,95 @@
+name: HCRAF F3 P12R Lifecycle RNG Contract (v0.53.65)
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contract-audit:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 30
+    steps:
+      - name: Require audit-only main dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          for k in HCRAF123_AUTHORIZATION HCRAF147_APPROVAL HCRAF149_APPROVAL HCRAF147_RELEASE_BINDING HCRAF135_APPROVAL HCRAF140_APPROVAL HCRAF142_APPROVAL HCRAF160_AUTHORIZATION HCRAF161_AUTHORIZATION HCRAF162_AUTHORIZATION HCRAF163_AUTHORIZATION HCRAF164_AUTHORIZATION HCRAF165_AUTHORIZATION HCRAF160_APPROVAL HCRAF161_APPROVAL HCRAF162_APPROVAL HCRAF163_APPROVAL HCRAF164_APPROVAL HCRAF165_APPROVAL; do test -z "${!k:-}"; done
+      - name: Install audit utilities and candidate system libraries (no Native build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          for attempt in 1 2 3; do
+            if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 update && apt-get -o Acquire::Retries=2 install -y --no-install-recommends git curl ca-certificates python3 g++ binutils libboost-all-dev libssl-dev libsqlite3-dev libgsl-dev libxml2-dev; then exit 0; fi
+            if [ "$attempt" = 1 ]; then sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g; s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list; fi
+          done
+          exit 1
+      - uses: actions/checkout@v4
+      - name: Authenticate sealed v165 package and run pure tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '39d59eac607f50a254ebb60d59fbc4e4419e93380acff4ab88442e5ec5c60e4a  hcraf_stage1am_f3_p12r_lifecycle_rng_contract_v05365_sources.zip' | sha256sum -c -
+          python3 - <<'PYCODE'
+          import hashlib,json,pathlib,stat,subprocess,zipfile
+          f='hcraf_stage1am_f3_p12r_lifecycle_rng_contract_v05365_sources.zip'
+          assert subprocess.check_output(['git','show','HEAD:'+f])==pathlib.Path(f).read_bytes()
+          with zipfile.ZipFile(f) as z:
+              m=json.loads(z.read('MANIFEST165.json')); names=z.namelist()
+              assert len(names)==len(set(names)) and set(names)==set(m['files'])|{'MANIFEST165.json'} and z.testzip() is None
+              assert m['execution_authorized'] is False and m['engineering_execution_authorized'] is False and m['train_execution_authorized'] is False and m['simulator_invocations']==0
+              for n,h in m['files'].items():
+                  q=pathlib.PurePosixPath(n)
+                  assert not q.is_absolute() and '..' not in q.parts and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)
+                  assert hashlib.sha256(z.read(n)).hexdigest()==h
+              z.extractall('v165_source')
+          PYCODE
+          mkdir -p v165_result
+          (cd v165_source && python3 -B test165.py) 2>&1 | tee v165_result/tests165.log
+          g++ -std=c++14 -Wall -Wextra -Werror v165_source/fixture165.cpp -o /tmp/pure_fixture165
+          /tmp/pure_fixture165 >v165_result/fixture165.log 2>v165_result/fixture165.draws
+          grep -Fx 'PASS_PURE_URBG_FIXTURE_ONLY 3 seeds x 64 repetitions x 6 operations' v165_result/fixture165.log
+          g++ --version >v165_result/fixture_toolchain.txt
+      - name: Bind exact official v164 and v163 report metadata and bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v165_input v165_result/official
+          base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          fetch() { curl --fail --silent --show-error --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$1" -o "$2"; }
+          fetch "$base/runs/47382611450" v165_result/official/run164.json
+          fetch "$base/artifacts/15865460005" v165_result/official/artifact164.json
+          fetch "$base/runs/47371115568" v165_result/official/run163.json
+          fetch "$base/artifacts/15864155303" v165_result/official/artifact163.json
+          fetch "$base/artifacts/15865460005/zip" v165_input/parent164.zip
+          fetch "$base/artifacts/15864155303/zip" v165_input/parent163.zip
+      - name: Verify new overlay preimages and inspect external library candidates statically
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v165_source/audit165.py --parent164 v165_input/parent164.zip --parent163 v165_input/parent163.zip --metadata v165_result/official --out v165_result --inspect-deps
+          dpkg-query -W >v165_result/audit_container_packages.txt
+      - name: Preserve incomplete state and next gate
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v165_result
+          if [ ! -f v165_result/RECEIPT165.json ]; then
+            printf '%s\n' '{"Congestion":null,"F3_ready":false,"FutureCongestion":null,"GO_FREEZE":false,"Stage1AO_or_NSGAIII_authorized":false,"candidate_dependency_names_closed":false,"candidate_environment_checked_names":0,"candidate_environment_unique_matches":0,"elf_executed":false,"engineering_execution_authorized":false,"entropy_control_implemented":false,"entropy_independence_verified":false,"entry_hooks_runtime_verified":false,"event_loop_authorized":false,"freeze_approved":false,"full_call_graph_verified":false,"full_mutator_graph_verified":false,"full_rng_namespace_verified":false,"heldout_release_authorized":false,"historical_runtime_abi_verified":false,"independent_human_review_completed":false,"main_224_run_campaign_authorized":false,"main_dataset_integration_validated":false,"management_response_coverage_verified":false,"native_full_compile_verified":false,"native_main_map_verified":false,"new_simulator_invocations":0,"official_labels":0,"overlay_native_compiled":false,"parent_artifact":15865460005,"parent_elf_bundle_verified":false,"parent_native_full_compile_verified":false,"parent_run":47382611450,"patch_existing_members_verified":0,"patch_new_members_verified":0,"real_126_trace_composition_verified":false,"runner_execution_ready":false,"runtime_abi_verified":false,"scientific_acceptance":false,"simulator_invocations":0,"status":"BLOCKED_INCOMPLETE_OFFLINE_OVERLAY_AUDIT","train_execution_authorized":false,"training_ready":false,"version":"0.53.65","warmup_execution_authorized":false}' > v165_result/RECEIPT165.json
+          fi
+          if [ -f v165_source/NEXT_GATE165_FA.md ]; then cp v165_source/NEXT_GATE165_FA.md v165_result/; cp v165_source/PATCH165.json v165_result/; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-lifecycle-rng-contract-v05365-${{ github.run_id }}
+          path: v165_result/
+          if-no-files-found: error
+          retention-days: 90
