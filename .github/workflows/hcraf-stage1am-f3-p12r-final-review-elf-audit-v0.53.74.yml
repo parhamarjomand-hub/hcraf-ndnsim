@@ -1,0 +1,122 @@
+name: HCRAF F3 P12R Final Review ELF Audit (v0.53.74)
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static-audit:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 90
+    steps:
+      - name: Require audit-only main dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          for k in HCRAF123_AUTHORIZATION HCRAF147_APPROVAL HCRAF149_APPROVAL HCRAF147_RELEASE_BINDING HCRAF135_APPROVAL HCRAF140_APPROVAL HCRAF142_APPROVAL HCRAF160_AUTHORIZATION HCRAF161_AUTHORIZATION HCRAF162_AUTHORIZATION HCRAF163_AUTHORIZATION HCRAF164_AUTHORIZATION HCRAF160_APPROVAL HCRAF161_APPROVAL HCRAF162_APPROVAL HCRAF163_APPROVAL HCRAF164_APPROVAL HCRAF165_APPROVAL HCRAF166_APPROVAL HCRAF167_APPROVAL HCRAF165_AUTHORIZATION HCRAF166_AUTHORIZATION HCRAF167_AUTHORIZATION HCRAF168_AUTHORIZATION HCRAF168_APPROVAL HCRAF169_AUTHORIZATION HCRAF169_APPROVAL HCRAF170_AUTHORIZATION HCRAF170_APPROVAL HCRAF171_AUTHORIZATION HCRAF171_APPROVAL HCRAF172_AUTHORIZATION HCRAF172_APPROVAL HCRAF173_AUTHORIZATION HCRAF173_APPROVAL HCRAF174_AUTHORIZATION HCRAF174_APPROVAL; do test -z "${!k:-}"; done
+      - name: Install audit utilities and candidate system libraries (no Native build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          for attempt in 1 2 3; do
+            if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 update && apt-get -o Acquire::Retries=2 install -y --no-install-recommends git curl ca-certificates python3 binutils libboost-all-dev libssl-dev libsqlite3-dev libgsl-dev libxml2-dev; then exit 0; fi
+            if [ "$attempt" = 1 ]; then sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g; s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list; fi
+          done
+          exit 1
+      - uses: actions/checkout@v4
+      - name: Verify exact v174 package and parent bytes; run new pure controls only
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo_dir="$(pwd -P)"
+          test "$repo_dir" = "$(cd "$GITHUB_WORKSPACE" && pwd -P)"
+          git_home="$(mktemp -d)"
+          trap 'rm -rf -- "$git_home"' EXIT
+          export HOME="$git_home"
+          unset XDG_CONFIG_HOME GIT_CONFIG_GLOBAL
+          git config --global --add safe.directory "$repo_dir"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo '01de47996c321bd84096a9932c36734743e112d7b2d78df6bd4de378154968f3  hcraf_stage1am_f3_p12r_final_review_elf_audit_v05374_sources.zip' | sha256sum -c -
+          python3 -B - <<'PYCODE'
+          import hashlib,json,pathlib,stat,subprocess,zipfile
+          f='hcraf_stage1am_f3_p12r_final_review_elf_audit_v05374_sources.zip'
+          assert subprocess.check_output(['git','show','HEAD:'+f])==pathlib.Path(f).read_bytes()
+          def extract(f,dest,version):
+              with zipfile.ZipFile(f) as z:
+                  m=json.loads(z.read('MANIFEST%d.json'%version)); names=z.namelist()
+                  assert len(names)==len(set(names)) and set(names)==set(m['files'])|{'MANIFEST%d.json'%version} and z.testzip() is None
+                  assert all(m[k] is False for k in ('execution_authorized','engineering_execution_authorized','train_execution_authorized')) and m['simulator_invocations']==0
+                  for n,h in m['files'].items():
+                      q=pathlib.PurePosixPath(n)
+                      assert not q.is_absolute() and '..' not in q.parts and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16) and hashlib.sha256(z.read(n)).hexdigest()==h
+                  z.extractall(dest)
+          extract(f,'v174_source',174)
+          extract('v174_source/parent173_sources.zip','v174_source/parent173',173)
+          PYCODE
+          mkdir -p v174_result
+          python3 -B v174_source/check174.py | tee v174_result/source_check174.json
+          python3 -B v174_source/test174.py 2>&1 | tee v174_result/tests174.log
+      - name: Retrieve exact official v173 report and ELF (no launch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          fetch() { curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$1" -o "$2"; }
+          fetch "$base/runs/47504855718" v174_result/parent_run.json
+          fetch "$base/artifacts/15927713260" v174_result/parent_artifact.json
+          fetch "$base/artifacts/15927648580" v174_result/parent_elf.json
+          python3 -B - <<'PYCODE'
+          import sys,pathlib
+          sys.path.insert(0,'v174_source');import static_elf174 as a
+          p=pathlib.Path('v174_result');a.official(*(a.obj((p/n).read_bytes()) for n in ('parent_run.json','parent_artifact.json','parent_elf.json')))
+          PYCODE
+          fetch "$base/artifacts/15927713260/zip" v174_result/parent173.zip
+          cmp v174_result/parent173.zip v174_source/parent173_report.zip
+          fetch "$base/artifacts/15927648580/zip" v174_input_elf.zip
+          mv v174_input_elf.zip v174_result/parent173_elf.zip
+      - name: Audit v173 ELF using static readers only and preserve blocked decision
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -f -- v174_result/parent173_elf.zip' EXIT
+          command -v readelf
+          command -v objdump
+          command -v ldconfig
+          dpkg-query -W > v174_result/audit_container_packages.txt
+          cat /etc/os-release > v174_result/audit_container_os.txt
+          python3 -B v174_source/audit174.py v174_result | tee v174_result/elf_audit174.log
+          python3 -B - <<'PYCODE'
+          import sys,pathlib
+          sys.path.insert(0,'v174_source');import static_elf174 as a
+          p=pathlib.Path('v174_result');d=a.obj((p/'PARENT173_ELF_AUDIT174.json').read_bytes())
+          a.need(d['status']=='PASS_V173_ELF_STATIC_ONLY' and d['elf_bundle_verified'] is True and d['elf_executed'] is False,'ELF_AUDIT')
+          s=a.obj((p/'source_check174.json').read_bytes())
+          r=dict(a.LOCKS,version='0.53.74',status='PASS_V173_ELF_AND_REVIEW_PACKET174_STATIC_ONLY',native_full_compile_verified=True,elf_bundle_verified=True,parent_run=a.RUN,parent_artifact=a.REPORT_ID,parent_elf_artifact=a.ELF_ID,parent_elf_archive_sha256=a.ELF_SHA,source_members_verified=s['source_members'],patch_members_verified=s['patch_members'],review_findings=s['findings'],open_domains=s['domains'],inputs_verified=s['inputs'],entropy_proposal_pairs=s['pairs'],binary_archive_members_verified=d['binary_archive_members_verified'],build_libraries_verified=d['build_libraries_verified'],new_native_compile_performed=False,review_status='BLOCKED_PENDING_INDEPENDENT_HUMAN_REVIEW')
+          a.dump(p/'RECEIPT174.json',r);print(r['status'])
+          PYCODE
+      - name: Preserve incomplete state and review documents
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v174_result
+          rm -f -- v174_result/parent173_elf.zip v174_input_elf.zip
+          if [ ! -f v174_result/RECEIPT174.json ]; then
+            printf '%s\n' '{"F3_ready":false,"GO_FREEZE":false,"freeze_approved":false,"training_ready":false,"engineering_execution_authorized":false,"train_execution_authorized":false,"main_224_run_campaign_authorized":false,"heldout_release_authorized":false,"Stage1AO_or_NSGAIII_authorized":false,"scientific_acceptance":false,"independent_human_review_completed":false,"main_dataset_integration_validated":false,"native_main_map_verified":false,"full_rng_namespace_verified":false,"full_mutator_graph_verified":false,"entropy_independence_verified":false,"management_response_coverage_verified":false,"runner_execution_ready":false,"real_126_trace_composition_verified":false,"event_loop_authorized":false,"warmup_execution_authorized":false,"entropy_control_implemented":false,"entry_hooks_runtime_verified":false,"full_call_graph_verified":false,"runtime_abi_verified":false,"elf_executed":false,"historical_runtime_abi_verified":false,"clock_adapter_verified":false,"child_trace_runtime_verified":false,"rng_lifetime_runtime_verified":false,"Congestion":null,"FutureCongestion":null,"official_labels":0,"simulator_invocations":0,"new_simulator_invocations":0,"event_uid_runtime_verified":false,"snapshot_complete":false,"prereg_approved":false,"stop_implemented":false,"cleanup_implemented":false,"arm_B_native_implemented":false,"canonical_owner_map_verified":false,"version":"0.53.74","status":"BLOCKED_INCOMPLETE_STATIC_AUDIT174","native_full_compile_verified":false,"elf_bundle_verified":false,"parent_run":47504855718,"parent_artifact":15927713260,"parent_elf_artifact":15927648580}' > v174_result/RECEIPT174.json
+          fi
+          if [ -f v174_source/REVIEW174.json ]; then cp v174_source/REVIEW174.json v174_source/NEXT_GATE174_FA.md v174_result/; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-final-review-elf-audit-v05374-${{ github.run_id }}
+          path: v174_result/
+          if-no-files-found: error
+          retention-days: 90
