@@ -1,0 +1,77 @@
+name: HCRAF F3 P12R Locked Preflight (v0.53.88)
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Require audit-only main dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          for k in HCRAF187_AUTHORIZATION HCRAF186_AUTHORIZATION HCRAF183_AUTHORIZATION HCRAF123_AUTHORIZATION HCRAF123_EPOCH HCRAF188_AUTHORIZATION; do test -z "${!k:-}"; done
+      - uses: actions/checkout@v4
+      - name: Validate sealed source and locked runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v188_result
+          f=hcraf_stage1am_f3_p12r_locked_preflight_v05388_sources.zip
+          echo '476150c7e2eddc76ae78dda77a92263f80af265dcdc3e7ba9360f02ccfd492ad  hcraf_stage1am_f3_p12r_locked_preflight_v05388_sources.zip' | sha256sum -c -
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cmp "$f" <(git show "HEAD:$f")
+          python3 -B - <<'PY'
+          import zipfile,pathlib,stat
+          with zipfile.ZipFile('hcraf_stage1am_f3_p12r_locked_preflight_v05388_sources.zip') as z:
+              names=z.namelist(); assert len(names)==len(set(names))
+              for i in z.infolist():
+                  p=pathlib.PurePosixPath(i.filename);assert not p.is_absolute() and '..' not in p.parts and str(p)==i.filename and '\\' not in i.filename and not stat.S_ISLNK(i.external_attr>>16) and not i.is_dir()
+              z.extractall('v188_source')
+          PY
+          python3 -B v188_source/ci188.py check | tee v188_result/preflight.log
+          (cd v188_source; python3 -B -m unittest -v test188) 2>&1 | tee v188_result/tests188.log
+      - name: Independently bind official v187 archive without launching ELF
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://api.github.com/repos/$GITHUB_REPOSITORY/actions"
+          fetch() { curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$1" -o "$2"; }
+          trap 'rm -f -- v188_result/parent187_elf.zip' EXIT
+          fetch "$base/runs/48357234848" v188_result/parent_run.json
+          fetch "$base/artifacts/16317677072" v188_result/parent_artifact.json
+          fetch "$base/artifacts/16318461507" v188_result/parent_elf.json
+          python3 -B - <<'PY'
+          import sys,pathlib
+          sys.path.insert(0,'v188_source');import ci188 as c
+          p=pathlib.Path('v188_result');c.official(*(c.load(p/n) for n in ('parent_run.json','parent_artifact.json','parent_elf.json')))
+          PY
+          fetch "$base/artifacts/16317677072/zip" v188_result/downloaded187.zip
+          cmp v188_result/downloaded187.zip v188_source/official187.zip
+          fetch "$base/artifacts/16318461507/zip" v188_result/parent187_elf.zip
+          python3 -B v188_source/ci188.py audit | tee v188_result/audit188.log
+          python3 -B v188_source/ci188.py seal
+      - name: Preserve incomplete state and review contract
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v188_result
+          if [ ! -f v188_result/RECEIPT188.json ]; then
+            printf '%s\n' '{"version":"0.53.88","status":"BLOCKED_INCOMPLETE_ARCHIVE_PREFLIGHT188","F3_ready":false,"GO_FREEZE":false,"training_ready":false,"train_execution_authorized":false,"heldout_release_authorized":false,"Stage1AO_or_NSGAIII_authorized":false,"main_224_run_campaign_authorized":false,"engineering_execution_authorized":false,"event_loop_authorized":false,"warmup_execution_authorized":false,"G1_closed":false,"G2_closed":false,"domains_open":15,"domains_closed":0,"Congestion":null,"FutureCongestion":null,"official_labels":0,"simulator_invocations":0,"scientific_acceptance":false,"runner_execution_ready":false}' > v188_result/RECEIPT188.json
+          fi
+          if [ -d v188_source ]; then cp v188_source/{REVIEW188_FA.md,NEXT_GATE188_FA.md,MANIFEST188.json} v188_result/; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-locked-preflight-v05388-${{ github.run_id }}
+          path: v188_result/
+          if-no-files-found: error
