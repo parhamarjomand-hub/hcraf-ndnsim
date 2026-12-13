@@ -1,0 +1,83 @@
+name: HCRAF F3 P12R Independent Checkpoint ELF Audit (v0.54.31)
+'on':
+  workflow_dispatch:
+    inputs:
+      approve_static_audit_only:
+        description: 'Read-only existing ELF audit; no compile or simulator execution'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Require audit-only approval on main
+        shell: bash
+        env:
+          APPROVAL: ${{ inputs.approve_static_audit_only }}
+        run: |
+          set -euo pipefail
+          test "$APPROVAL" = true
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate v231 and verify exact v230 report and Runner binding
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v231_result
+          echo '0e8d2d34b8e6e6b6838810d41d510f361bed722e947fabe693a4b1dde023524b  hcraf_stage1am_f3_p12r_static_audit_v05431_sources.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile,stat
+          with zipfile.ZipFile('hcraf_stage1am_f3_p12r_static_audit_v05431_sources.zip') as z:
+              m=json.loads(z.read('MANIFEST231.json'));names=z.namelist()
+              if m['execution_authorized'] is not False or len(names)!=len(set(names)) or set(names)!=set(m['files'])|{'MANIFEST231.json'} or z.testzip() is not None:raise ValueError('MANIFEST')
+              for n in names:
+                  if pathlib.PurePosixPath(n).name!=n or n in ('.','..') or '\\' in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16):raise ValueError('PATH')
+              for n,h in m['files'].items():
+                  if hashlib.sha256(z.read(n)).hexdigest()!=h:raise ValueError('HASH:'+n)
+              pathlib.Path('v231_source').mkdir(exist_ok=False)
+              z.extractall('v231_source')
+          PY
+          python3 -B v231_source/test231.py 2>&1 | tee v231_result/tests231.log
+          python3 -B v231_source/audit231.py --out v231_result
+      - name: Retrieve exact immutable v230 ELF archive only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --max-time 1200 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16664584588/zip" \
+            --output v230_elf.zip
+          echo '89a62909739c61d4a0fabe6566c2b7775481c1605392226e2e521816e0fa8dd8  v230_elf.zip' | sha256sum -c -
+      - name: Independently inspect exact v230 ELF members without executing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v readelf
+          command -v objdump
+          python3 -B v231_source/audit231.py --elf-zip v230_elf.zip --out v231_result
+      - name: Preserve audit receipts even if artifact retrieval fails
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          mkdir -p v231_result
+          printf '%s\n' "$JOB_STATUS" > v231_result/job_status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-static-audit-v05431-${{ github.run_id }}
+          path: v231_result/
+          if-no-files-found: error
+          retention-days: 90
