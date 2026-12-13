@@ -1,0 +1,103 @@
+name: HCRAF F3 P12R Independent Checkpoint ELF Audit (v0.54.31.1)
+'on':
+  workflow_dispatch:
+    inputs:
+      approve_static_audit_only:
+        description: 'Read-only existing ELF audit; no compile or simulator execution'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 55
+    steps:
+      - name: Require audit-only approval on main
+        shell: bash
+        env:
+          APPROVAL: ${{ inputs.approve_static_audit_only }}
+        run: |
+          set -euo pipefail
+          test "$APPROVAL" = true
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate v231.1 and exact prior failure, v230 report and Runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v2311_result
+          echo '2c81855e306005cab7d825478130f0f1b5cc53ea70fb3f3cb94bf3f3285c80c6  hcraf_stage1am_f3_p12r_static_audit_v05431_1_sources.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile,stat
+          with zipfile.ZipFile('hcraf_stage1am_f3_p12r_static_audit_v05431_1_sources.zip') as z:
+              m=json.loads(z.read('MANIFEST2311.json'));names=z.namelist()
+              if m['execution_authorized'] is not False or len(names)!=len(set(names)) or set(names)!=set(m['files'])|{'MANIFEST2311.json'} or z.testzip() is not None:raise ValueError('MANIFEST')
+              for n in names:
+                  if pathlib.PurePosixPath(n).name!=n or n in ('.','..') or '\\' in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16):raise ValueError('PATH')
+              for n,h in m['files'].items():
+                  if hashlib.sha256(z.read(n)).hexdigest()!=h:raise ValueError('HASH:'+n)
+              pathlib.Path('v2311_source').mkdir(exist_ok=False)
+              z.extractall('v2311_source')
+          PY
+          python3 -B v2311_source/test2311.py 2>&1 | tee v2311_result/tests2311.log
+          python3 -B v2311_source/audit2311.py --out v2311_result
+      - name: Retrieve exact immutable v230 ELF archive only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --max-time 1200 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16664584588/zip" \
+            --output v230_elf.zip
+          echo '89a62909739c61d4a0fabe6566c2b7775481c1605392226e2e521816e0fa8dd8  v230_elf.zip' | sha256sum -c -
+      - name: Inspect every exact v230 ELF member and preserve all Dynamic differences
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v readelf
+          command -v objdump
+          python3 -B v2311_source/audit2311.py --elf-zip v230_elf.zip --out v2311_result
+      - name: Compare exact historical ELF for changed members only (static symbol evidence)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=$(python3 -c 'import json; print(json.load(open("v2311_result/RECEIPT2311.json"))["status"])')
+          if [ "$status" != DRIFT_DIAGNOSED_REVIEW_REQUIRED ]; then exit 0; fi
+          curl --fail --silent --show-error --location --retry 2 --max-time 1200 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16658649142/zip" \
+            --output v214_elf.zip
+          echo 'a44e9265d38a95359f1a372842d295d8a2150a1bee2ea26b813c109ad64876f3  v214_elf.zip' | sha256sum -c -
+          python3 -B v2311_source/audit2311.py --enrich-only --historical-elf v214_elf.zip --out v2311_result
+      - name: Enforce unchanged strict gate after evidence is saved
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v2311_source/audit2311.py --require-pass --out v2311_result
+      - name: Preserve audit receipts even if artifact retrieval fails
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          mkdir -p v2311_result
+          printf '%s\n' "$JOB_STATUS" > v2311_result/job_status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-static-audit-v05431_1-${{ github.run_id }}
+          path: v2311_result/
+          if-no-files-found: error
+          retention-days: 90
