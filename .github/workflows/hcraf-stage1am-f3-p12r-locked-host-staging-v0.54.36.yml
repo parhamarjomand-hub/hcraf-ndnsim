@@ -1,0 +1,179 @@
+name: HCRAF F3 P12R Locked Host Journal and Staging (v0.54.36)
+'on':
+  workflow_dispatch:
+    inputs:
+      approve_static_and_fixture_only:
+        description: Approve non-executable staging and synthetic host fixture only; no native compilation, loader or simulation
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  host_fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - name: Require locked static and synthetic fixture approval on main
+      shell: bash
+      env:
+        APPROVAL: ${{ inputs.approve_static_and_fixture_only }}
+      run: |
+        set -euo pipefail
+        test "$APPROVAL" = true
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        for k in HCRAF160_AUTHORIZATION HCRAF160_APPROVAL HCRAF123_AUTHORIZATION HCRAF123_CASE_ID HCRAF123_EPOCH HCRAF147_APPROVAL HCRAF149_APPROVAL HCRAF147_RELEASE_BINDING HCRAF135_APPROVAL HCRAF140_APPROVAL HCRAF142_APPROVAL; do test -z "${!k:-}"; done
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Authenticate sealed v236 source, no native activation
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf '%s  %s\n' '292d5c609821a5bc828ae48108a57eea48405df6ee636957d3843eae6c8faf93' 'hcraf_stage1am_f3_p12r_locked_host_staging_v05436_sources.zip' | sha256sum -c -
+        python3 -B - <<'PYCODE'
+        import hashlib,json,pathlib,stat,zipfile
+        p=pathlib.Path('hcraf_stage1am_f3_p12r_locked_host_staging_v05436_sources.zip'); root=pathlib.Path('v236_source')
+        h=lambda b:hashlib.sha256(b).hexdigest()
+        with zipfile.ZipFile(p) as z:
+            m=json.loads(z.read('MANIFEST236.json')); ns=z.namelist()
+            if m['version']!='0.54.36' or m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST236.json'} or z.testzip() is not None: raise ValueError('MANIFEST')
+            for i in z.infolist():
+                n=i.filename; r=pathlib.PurePosixPath(n)
+                if r.is_absolute() or '..' in r.parts or str(r)!=n or chr(92) in n or ':' in n or i.is_dir() or stat.S_ISLNK(i.external_attr>>16):raise ValueError('PATH:'+n)
+            for n,d in m['files'].items():
+                if h(z.read(n))!=d:raise ValueError('HASH:'+n)
+            root.mkdir(exist_ok=False)
+            for n in ns:
+                f=root/pathlib.PurePosixPath(n); f.parent.mkdir(parents=True,exist_ok=True); f.write_bytes(z.read(n))
+        PYCODE
+    - name: Run 24 new local controls only
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p v236_host
+        python3 -B v236_source/test236.py 2>&1 | tee v236_host/tests236.log
+    - name: Exercise durable journal with actual synthetic cgroup supervisor only
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n env -i PATH=/usr/bin:/bin LC_ALL=C PYTHONNOUSERSITE=1 /usr/bin/python3 -B "$PWD/v236_source/runner236.py" --host-fixture "$PWD/v236_host/host" 2>&1 | tee v236_host/host_fixture.log
+    - name: Preserve synthetic journal receipts and job status
+      if: always()
+      shell: bash
+      env:
+        JOB_STATUS: ${{ job.status }}
+      run: |
+        set -euo pipefail
+        mkdir -p v236_host
+        # Release read access to artifact uploader only after fixture process has returned.
+        sudo -n chown -R "$(id -u):$(id -g)" "$PWD/v236_host"
+        printf '%s\n' "$JOB_STATUS" > v236_host/job_status.txt
+        if [ "$JOB_STATUS" = success ]; then
+          python3 -B - <<'PYCODE'
+        import json
+        r=json.load(open('v236_host/host/HOST_RECEIPT236.json'))
+        if not (r['status']=='PASS_FIXTURE_ONLY' and len(r['normal'])==2 and all(x['status']=='FIXTURE_OK' for x in r['normal']) and r['timeout']['status']=='BLOCKED_FAILURE' and r['retry_blocked'] is True and r['candidate_invocations']==0 and r['production_containment_verified'] is False and r['execution_authorized'] is False):raise ValueError('HOST_RECEIPT')
+        PYCODE
+        fi
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-host-journal-v05436-${{ github.run_id }}
+        path: v236_host/
+        if-no-files-found: error
+        retention-days: 90
+  staging:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 90
+    steps:
+    - name: Require locked static and synthetic fixture approval on main
+      shell: bash
+      env:
+        APPROVAL: ${{ inputs.approve_static_and_fixture_only }}
+      run: |
+        set -euo pipefail
+        test "$APPROVAL" = true
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        for k in HCRAF160_AUTHORIZATION HCRAF160_APPROVAL HCRAF123_AUTHORIZATION HCRAF123_CASE_ID HCRAF123_EPOCH HCRAF147_APPROVAL HCRAF149_APPROVAL HCRAF147_RELEASE_BINDING HCRAF135_APPROVAL HCRAF140_APPROVAL HCRAF142_APPROVAL; do test -z "${!k:-}"; done
+    - name: Install same prerequisite list as v214 (not byte-pinned environment)
+      shell: bash
+      run: |
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+        sed -i '/focal-backports/d' /etc/apt/sources.list
+        sed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+        for attempt in 1 2 3; do
+          if [ "$attempt" -eq 2 ]; then
+            sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g; s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          elif [ "$attempt" -eq 3 ]; then
+            sed -i 's#https://archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g; s#https://security.ubuntu.com/ubuntu#http://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          fi
+          apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update || true
+          if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends git curl ca-certificates build-essential python3 python3-dev python3-setuptools python3-pip python3-pytest pkg-config libboost-all-dev libssl-dev libsqlite3-dev libpcap-dev libgsl-dev libprotobuf-dev protobuf-compiler libxml2-dev libxslt1-dev libevent-dev graphviz doxygen time; then exit 0; fi
+        done
+        exit 1
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Authenticate sealed v236 source, no native activation
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf '%s  %s\n' '292d5c609821a5bc828ae48108a57eea48405df6ee636957d3843eae6c8faf93' 'hcraf_stage1am_f3_p12r_locked_host_staging_v05436_sources.zip' | sha256sum -c -
+        python3 -B - <<'PYCODE'
+        import hashlib,json,pathlib,stat,zipfile
+        p=pathlib.Path('hcraf_stage1am_f3_p12r_locked_host_staging_v05436_sources.zip'); root=pathlib.Path('v236_source')
+        h=lambda b:hashlib.sha256(b).hexdigest()
+        with zipfile.ZipFile(p) as z:
+            m=json.loads(z.read('MANIFEST236.json')); ns=z.namelist()
+            if m['version']!='0.54.36' or m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST236.json'} or z.testzip() is not None: raise ValueError('MANIFEST')
+            for i in z.infolist():
+                n=i.filename; r=pathlib.PurePosixPath(n)
+                if r.is_absolute() or '..' in r.parts or str(r)!=n or chr(92) in n or ':' in n or i.is_dir() or stat.S_ISLNK(i.external_attr>>16):raise ValueError('PATH:'+n)
+            for n,d in m['files'].items():
+                if h(z.read(n))!=d:raise ValueError('HASH:'+n)
+            root.mkdir(exist_ok=False)
+            for n in ns:
+                f=root/pathlib.PurePosixPath(n); f.parent.mkdir(parents=True,exist_ok=True); f.write_bytes(z.read(n))
+        PYCODE
+    - name: Retrieve exact sealed v233 ELF only for byte staging
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        mkdir -p v236_stage
+        curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16679753898/zip" --output v233_elf.zip
+        echo '059439a4e5e71d025bbed0d06ec403d6d3cd196f4b9b00e3fedd917faffcd3ae  v233_elf.zip' | sha256sum -c -
+    - name: Rehearse exact non-executable staging of 41 ELF, 32 system and 6 input files
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -B v236_source/stage236.py --elf-zip v233_elf.zip --out v236_stage
+        python3 -B - <<'PYCODE'
+        import json
+        r=json.load(open('v236_stage/STAGING_RECEIPT236.json'))
+        if not (r['status']=='PASS_STAGED_BYTES_ONLY' and r['archive_verified'] is True and r['staged_elf_members']==41 and r['staged_system_members']==32 and r['staged_input_members']==6 and r['runtime_abi_verified'] is False and r['execution_authorized'] is False and r['candidate_invocations']==0):raise ValueError('STAGING_RECEIPT')
+        PYCODE
+    - name: Preserve staging receipts and job status
+      if: always()
+      shell: bash
+      env:
+        JOB_STATUS: ${{ job.status }}
+      run: |
+        mkdir -p v236_stage
+        printf '%s\n' "$JOB_STATUS" > v236_stage/job_status.txt
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-staging-v05436-${{ github.run_id }}
+        path: v236_stage/
+        if-no-files-found: error
+        retention-days: 90
