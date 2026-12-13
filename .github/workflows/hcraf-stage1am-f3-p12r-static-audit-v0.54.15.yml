@@ -1,0 +1,82 @@
+name: HCRAF F3 P12R Independent Static ELF Audit (v0.54.15)
+'on':
+  workflow_dispatch:
+    inputs:
+      approve_static_audit_only:
+        description: 'Read-only audit of existing ELF; no compile, loader, simulator or Warmup execution'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Require audit-only approval on main
+        shell: bash
+        env:
+          APPROVAL: ${{ inputs.approve_static_audit_only }}
+        run: |
+          set -euo pipefail
+          test "$APPROVAL" = true
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate exact v215 package and sealed v214 report/source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v215_result
+          echo 'cc93efc92d2ad6e527ec23f9a963449c4caa3a34144c8cf66390646f43459fdc  hcraf_stage1am_f3_p12r_static_audit_v05415_sources.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile,stat
+          with zipfile.ZipFile('hcraf_stage1am_f3_p12r_static_audit_v05415_sources.zip') as z:
+              m=json.loads(z.read('MANIFEST215.json'));names=z.namelist()
+              if m['execution_authorized'] is not False or len(names)!=len(set(names)) or set(names)!=set(m['files'])|{'MANIFEST215.json'}:raise ValueError('MANIFEST')
+              for n in names:
+                  if pathlib.PurePosixPath(n).name!=n or n in ('.','..') or '\\' in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16):raise ValueError('PATH')
+              for n,h in m['files'].items():
+                  if hashlib.sha256(z.read(n)).hexdigest()!=h:raise ValueError('HASH:'+n)
+              z.extractall('v215_source')
+          PY
+          python3 -B v215_source/test215.py hcraf_stage1am_f3_p12r_locked_aggregate_v05414_sources.zip 2>&1 | tee v215_result/tests215.log
+          python3 -B v215_source/audit215.py --source hcraf_stage1am_f3_p12r_locked_aggregate_v05414_sources.zip --out v215_result
+      - name: Retrieve exact immutable v214 ELF archive only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --max-time 1200 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/16658649142/zip" \
+            --output v214_elf.zip
+          echo 'a44e9265d38a95359f1a372842d295d8a2150a1bee2ea26b813c109ad64876f3  v214_elf.zip' | sha256sum -c -
+      - name: Independently inspect exact ELF members with static tools only
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v readelf
+          command -v objdump
+          python3 -B v215_source/audit215.py --source hcraf_stage1am_f3_p12r_locked_aggregate_v05414_sources.zip --elf-zip v214_elf.zip --out v215_result
+      - name: Preserve audit receipts even if artifact retrieval fails
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          mkdir -p v215_result
+          printf '%s\n' "$JOB_STATUS" > v215_result/job_status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-static-audit-v05415-${{ github.run_id }}
+          path: v215_result/
+          if-no-files-found: error
+          retention-days: 90
