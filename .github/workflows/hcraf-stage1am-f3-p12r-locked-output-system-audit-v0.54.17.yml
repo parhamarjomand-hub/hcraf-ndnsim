@@ -1,0 +1,78 @@
+# Static audit only. No Candidate, loader or simulator execution.
+name: HCRAF F3 P12R Locked Output and System Dependency Audit (v0.54.17)
+on:
+  workflow_dispatch:
+    inputs:
+      approve_static_audit_only:
+        description: Authorize only static evidence audit; no compile or simulation
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ inputs.approve_static_audit_only }}
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 45
+    steps:
+      - name: Require audit-only main dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          for k in HCRAF160_AUTHORIZATION HCRAF160_APPROVAL HCRAF123_AUTHORIZATION HCRAF123_CASE_ID HCRAF123_EPOCH HCRAF147_APPROVAL HCRAF149_APPROVAL HCRAF147_RELEASE_BINDING HCRAF135_APPROVAL HCRAF140_APPROVAL HCRAF142_APPROVAL; do test -z "${!k:-}"; done
+      - name: Install same prerequisite list as v214 (not byte-pinned environment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sed -i '/focal-backports/d' /etc/apt/sources.list
+          sed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          for attempt in 1 2 3; do
+            if [ "$attempt" -eq 2 ]; then
+              sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g; s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+            elif [ "$attempt" -eq 3 ]; then
+              sed -i 's#https://archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g; s#https://security.ubuntu.com/ubuntu#http://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+            fi
+            apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update || true
+            if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends git curl ca-certificates build-essential python3 python3-dev python3-setuptools python3-pip python3-pytest pkg-config libboost-all-dev libssl-dev libsqlite3-dev libpcap-dev libgsl-dev libprotobuf-dev protobuf-compiler libxml2-dev libxslt1-dev libevent-dev graphviz doxygen time; then exit 0; fi
+          done
+          exit 1
+      - uses: actions/checkout@v4
+      - name: Authenticate exact v217 source and run new pure parser controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p v217_receipts
+          echo '00fcf2644e8a22edc9c595fc4b321e7ffd2d955f57100fc4557f7ca12458ff71  hcraf_stage1am_f3_p12r_locked_output_system_audit_v05417_sources.zip' | sha256sum -c -
+          python3 -B - <<'PYCODE'
+          import hashlib,json,pathlib,stat,zipfile
+          with zipfile.ZipFile('hcraf_stage1am_f3_p12r_locked_output_system_audit_v05417_sources.zip') as z:
+           m=json.loads(z.read('MANIFEST217.json')); names=z.namelist()
+           assert z.testzip() is None and len(names)==len(set(names)) and set(names)==set(m['files'])|{'MANIFEST217.json'} and m['execution_authorized'] is False
+           for n,h in m['files'].items():
+            p=pathlib.PurePosixPath(n); assert not p.is_absolute() and '..' not in p.parts and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16) and hashlib.sha256(z.read(n)).hexdigest()==h
+           z.extractall('v217_source')
+          PYCODE
+          (cd v217_source && python3 -B -m unittest -v test217) 2>&1 | tee v217_receipts/tests217.log
+      - name: Compare system library bytes and recover pinned source archive inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B v217_source/audit217.py --repo "$GITHUB_WORKSPACE" --out v217_receipts/evidence --system
+      - name: Preserve audit status and locked receipts
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p v217_receipts
+          printf '%s\n' '${{ job.status }}' > v217_receipts/job_status.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-output-system-audit-v05417-${{ github.run_id }}
+          path: v217_receipts/
+          if-no-files-found: error
