@@ -1,0 +1,83 @@
+name: HCRAF F3 P12R Locked Source Recovery and Host Fixture (v0.54.18)
+on:
+  workflow_dispatch:
+    inputs:
+      approve_static_and_fixture_only:
+        description: 'Approve source recovery and synthetic cgroup fixture only; no native compilation or execution'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require audit-only main dispatch
+        env:
+          APPROVAL: ${{ inputs.approve_static_and_fixture_only }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$APPROVAL" = true
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate exact v218 package and preserve locked inputs
+        id: unpack
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir v218_result
+          python3 -B - <<'PY'
+          import hashlib,json,pathlib,stat,zipfile
+          p=pathlib.Path('hcraf_stage1am_f3_p12r_locked_source_host_v05418_sources.zip')
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          assert h(p.read_bytes())=='d1485c9dd4594f77eafb66aa694b28ddb7d7986241ee70bf7527c460a053e845'
+          root=pathlib.Path('v218_source');root.mkdir()
+          with zipfile.ZipFile(p) as z:
+              m=json.loads(z.read('MANIFEST218.json'));ns=z.namelist()
+              assert m['version']=='0.54.18' and m['execution_authorized'] is False
+              assert len(ns)==len(set(ns)) and z.testzip() is None and set(ns)==set(m['files'])|{'MANIFEST218.json'}
+              for n,d in m['files'].items():
+                  r=pathlib.PurePosixPath(n)
+                  assert not r.is_absolute() and '..' not in r.parts and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16)
+                  b=z.read(n);assert h(b)==d
+                  o=root/r;o.parent.mkdir(parents=True,exist_ok=True);o.write_bytes(b)
+              (root/'MANIFEST218.json').write_bytes(z.read('MANIFEST218.json'))
+              pathlib.Path('v218_result/MANIFEST218.json').write_bytes(z.read('MANIFEST218.json'))
+          PY
+      - name: Run new synthetic semantic controls only
+        run: |
+          set -euo pipefail
+          (cd v218_source && python3 -B -m unittest -v test218) 2>&1 | tee v218_result/tests218.log
+      - name: Recover original source archive bytes and review evidence without installer or build
+        if: ${{ always() && steps.unpack.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 -B v218_source/audit218.py --repo "$PWD" --out v218_result/source_and_receipt 2>&1 | tee v218_result/source_recovery.log
+      - name: Independent synthetic cgroup host fixture only, no Candidate or simulator
+        if: ${{ always() && steps.unpack.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          sudo -n env -i PATH=/usr/bin:/bin LC_ALL=C PYTHONNOUSERSITE=1 /usr/bin/python3 -B "$PWD/v218_source/containment218.py" --out "$PWD/v218_result/CONTAINMENT218.json" 2>&1 | tee v218_result/containment218.log
+      - name: Preserve fail-closed status
+        if: ${{ always() }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          mkdir -p v218_result
+          printf '%s\n' "$JOB_STATUS" > v218_result/job_status.txt
+      - name: Upload source recovery and synthetic fixture evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: hcraf-f3-p12r-source-host-v05418-${{ github.run_id }}
+          path: v218_result/
+          if-no-files-found: error
+          retention-days: 90
