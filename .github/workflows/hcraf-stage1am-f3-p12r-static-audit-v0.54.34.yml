@@ -1,0 +1,114 @@
+name: HCRAF F3 P12R Independent Entrypoint ELF Audit (v0.54.34)
+'on':
+  workflow_dispatch:
+    inputs:
+      approve_static_audit_only:
+        description: Existing ELF static evidence only; no compile or simulator execution
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 90
+    steps:
+    - name: Require audit-only main dispatch
+      shell: bash
+      env:
+        APPROVAL: ${{ inputs.approve_static_audit_only }}
+      run: |
+        set -euo pipefail
+        test "$APPROVAL" = true
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        for k in HCRAF160_AUTHORIZATION HCRAF160_APPROVAL HCRAF123_AUTHORIZATION HCRAF123_CASE_ID HCRAF123_EPOCH HCRAF147_APPROVAL HCRAF149_APPROVAL HCRAF147_RELEASE_BINDING HCRAF135_APPROVAL HCRAF140_APPROVAL HCRAF142_APPROVAL; do test -z "${!k:-}"; done
+    - name: Install same prerequisite list as v214 (not byte-pinned environment)
+      shell: bash
+      run: |
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+        sed -i '/focal-backports/d' /etc/apt/sources.list
+        sed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+        for attempt in 1 2 3; do
+          if [ "$attempt" -eq 2 ]; then
+            sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g; s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          elif [ "$attempt" -eq 3 ]; then
+            sed -i 's#https://archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g; s#https://security.ubuntu.com/ubuntu#http://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          fi
+          apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update || true
+          if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends git curl ca-certificates build-essential python3 python3-dev python3-setuptools python3-pip python3-pytest pkg-config libboost-all-dev libssl-dev libsqlite3-dev libpcap-dev libgsl-dev libprotobuf-dev protobuf-compiler libxml2-dev libxslt1-dev libevent-dev graphviz doxygen time; then exit 0; fi
+        done
+        exit 1
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Authenticate exact v234 source and official v233 report
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p v234_result
+        echo '55c852b998c774f7640da773e453a015a2bc6e1f3c995403ddff1a0d74f56b37  hcraf_stage1am_f3_p12r_static_audit_v05434_sources.zip' | sha256sum -c -
+        python3 -B - <<'PYCODE'
+        import hashlib,json,pathlib,stat,zipfile
+        with zipfile.ZipFile('hcraf_stage1am_f3_p12r_static_audit_v05434_sources.zip') as z:
+            m=json.loads(z.read('MANIFEST234.json'));names=z.namelist()
+            if m['execution_authorized'] is not False or len(names)!=len(set(names)) or set(names)!=set(m['files'])|{'MANIFEST234.json'} or z.testzip() is not None:raise ValueError('MANIFEST')
+            for n in names:
+                if pathlib.PurePosixPath(n).name!=n or n in ('.','..') or chr(92) in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16):raise ValueError('PATH')
+            for n,h in m['files'].items():
+                if hashlib.sha256(z.read(n)).hexdigest()!=h:raise ValueError('HASH:'+n)
+            pathlib.Path('v234_source').mkdir(exist_ok=False)
+            z.extractall('v234_source')
+        PYCODE
+        python3 -B v234_source/test234.py 2>&1 | tee v234_result/tests234.log
+        python3 -B v234_source/audit234.py --out v234_result
+    - name: Retrieve immutable v233 and v230 ELF archives only
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        for pair in '16679753898 v233_elf.zip' '16664584588 v230_elf.zip'; do
+          read -r artifact output <<< "$pair"
+          curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" --output "$output"
+        done
+        echo '059439a4e5e71d025bbed0d06ec403d6d3cd196f4b9b00e3fedd917faffcd3ae  v233_elf.zip' | sha256sum -c -
+        echo '89a62909739c61d4a0fabe6566c2b7775481c1605392226e2e521816e0fa8dd8  v230_elf.zip' | sha256sum -c -
+    - name: Inspect v233 ELF, exact system bytes and static symbol provider orders
+      shell: bash
+      run: |
+        set -euo pipefail
+        command -v readelf
+        command -v objdump
+        python3 -B v234_source/audit234.py --current v233_elf.zip --historical v230_elf.zip --out v234_result
+    - name: Verify evidence-only receipt and preserve locks
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -B - <<'PYCODE'
+        import json,sys
+        sys.path.insert(0,'v234_source')
+        from audit234 import LOCKS,EXTRA,need
+        r=json.load(open('v234_result/RECEIPT234.json'))
+        need(r['status']=='STATIC_EVIDENCE_READY_INDEPENDENT_REVIEW_REQUIRED' and r['elf_members_verified']==41 and r['binary_binding_verified'] is True and r['system_bytes_verified'] is True and r['static_provider_analysis_completed'] is True and r['independent_elf_audit_completed'] is False and r['dynamic_drift_accepted'] is False and r['new_simulator_invocations']==0 and r['new_native_compile_performed'] is False and all(r[k] is False for k in LOCKS+EXTRA),'EVIDENCE_OR_LOCK')
+        PYCODE
+    - name: Preserve audit status
+      if: always()
+      shell: bash
+      env:
+        JOB_STATUS: ${{ job.status }}
+      run: |
+        mkdir -p v234_result
+        printf '%s\n' "$JOB_STATUS" > v234_result/job_status.txt
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-static-audit-v05434-${{ github.run_id }}
+        path: v234_result/
+        if-no-files-found: error
+        retention-days: 90
