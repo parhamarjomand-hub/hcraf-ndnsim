@@ -1,0 +1,120 @@
+name: HCRAF F3 P12R Hosted ABI Gate (v0.54.49.1)
+'on':
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: preflight is synthetic host checks only; abi requires actual independent review and PI approval
+        type: choice
+        options: [preflight, abi]
+        default: preflight
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v249-one-host-gate
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.phase == 'abi' && 'hcraf-v2491-abi' || 'hcraf-v2491-preflight' }}
+    timeout-minutes: 50
+    steps:
+      - name: Require exact repository and first attempt
+        shell: bash
+        env:
+          PHASE: ${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$PHASE" == preflight || "$PHASE" == abi ]]
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate immutable source and install into fresh root-owned directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'a09f662e99667590d3c1a317dde03cf1bea9cdb0542f96030e511a05bf2647c7  hcraf_stage1am_f3_p12r_hosted_abi_v05449_1_sources.zip' | sha256sum -c -
+          python3 -B - <<'PYCODE'
+          import hashlib,json,pathlib,stat,zipfile
+          with zipfile.ZipFile('hcraf_stage1am_f3_p12r_hosted_abi_v05449_1_sources.zip') as z:
+           m=json.loads(z.read('MANIFEST2491.json'));ns=z.namelist()
+           if m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST2491.json'} or z.testzip() is not None:raise ValueError('MANIFEST')
+           for n in ns:
+            q=pathlib.PurePosixPath(n)
+            if q.is_absolute() or '..' in q.parts or q.as_posix()!=n or chr(92) in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16) or z.getinfo(n).is_dir():raise ValueError('PATH:'+n)
+           for n,v in m['files'].items():
+            if hashlib.sha256(z.read(n)).hexdigest()!=v:raise ValueError('HASH:'+n)
+           pathlib.Path('v2491_source').mkdir(exist_ok=False);z.extractall('v2491_source')
+          PYCODE
+          sudo -n mkdir -p /opt/hcraf /var/lib/hcraf
+          sudo -n mkdir -m 755 /opt/hcraf/v2491
+          sudo -n mkdir -m 700 /var/lib/hcraf/v2491
+          sudo -n cp -a v2491_source/. /opt/hcraf/v2491/
+          sudo -n chown -R root:root /opt/hcraf/v2491
+          sudo -n chmod -R go-w /opt/hcraf/v2491
+          sudo -n /usr/bin/python3 -I -B /opt/hcraf/v2491/unpack2491.py /opt/hcraf/v2491/parent249.zip /opt/hcraf/v2491/parent
+          sudo -n /usr/sbin/useradd --system --no-create-home --user-group --shell /usr/sbin/nologin hcraf2491candidate
+      - name: Retrieve exact ELF v246 without rebuilding
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/16697364614/zip' -o "$RUNNER_TEMP/v246_elf.zip"
+          echo 'e7709f41eae925371063b0c0583d69bdc239a61862f3283006f16a631c29ce6b  '"$RUNNER_TEMP/v246_elf.zip" | sha256sum -c -
+          sudo -n mv "$RUNNER_TEMP/v246_elf.zip" /var/lib/hcraf/v2491/v246_elf.zip
+          sudo -n chown root:root /var/lib/hcraf/v2491/v246_elf.zip
+          sudo -n chmod 0444 /var/lib/hcraf/v2491/v246_elf.zip
+      - name: Stage pinned libraries in historical container, never launch Candidate there
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n docker run --rm \
+            -v /var/lib/hcraf/v2491:/work \
+            -v /opt/hcraf/v2491/parent:/src:ro \
+            -v /opt/hcraf/v2491/stage2491.sh:/stage2491.sh:ro \
+            ubuntu:20.04 /bin/bash /stage2491.sh
+      - name: Host isolation fixtures only (no Candidate loader or launch)
+        if: ${{ inputs.phase == 'preflight' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n /usr/bin/python3 -I -B /opt/hcraf/v2491/hosted2491.py preflight "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+      - name: ABI only after actual scoped decision in protected environment
+        if: ${{ inputs.phase == 'abi' }}
+        shell: bash
+        env:
+          ABI_APPROVAL: ${{ secrets.HCRAF2491_ABI_APPROVAL }}
+        run: |
+          set -euo pipefail
+          test -n "$ABI_APPROVAL"
+          printf '%s' "$ABI_APPROVAL" | sudo -n /usr/bin/python3 -I -B /opt/hcraf/v2491/hosted2491.py abi "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+      - name: Export receipt and logs (no acceptance inferred from job status)
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+          PHASE: ${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          mkdir -p result2491
+          if sudo -n test -d /var/lib/hcraf/v2491/result; then
+            sudo -n cp -a /var/lib/hcraf/v2491/result/. result2491/
+            sudo -n chown -R "$(id -u):$(id -g)" result2491
+          fi
+          printf '%s\n' "$JOB_STATUS" > result2491/job_status.txt
+          printf '%s\n' "$PHASE" > result2491/phase.txt
+          if [ ! -f result2491/HOST_RECEIPT2491.json ]; then printf '%s\n' '{"status":"HOST_GATE_INCOMPLETE","scientific_acceptance":false,"warmup_execution_authorized":false}' > result2491/INCOMPLETE.json; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-hosted-abi-v05449-1-${{ github.run_id }}
+          path: result2491/
+          if-no-files-found: error
+          retention-days: 90
