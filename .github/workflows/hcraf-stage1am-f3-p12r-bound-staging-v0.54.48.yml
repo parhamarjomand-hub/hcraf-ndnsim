@@ -1,0 +1,103 @@
+name: HCRAF F3 P12R Bound ELF Staging (v0.54.48)
+'on':
+  workflow_dispatch:
+    inputs:
+      approve_staging_only:
+        description: Authenticate and stage existing ELF only; no build or runtime
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v248-stage-only
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: ${{ inputs.approve_staging_only }}
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 45
+    steps:
+    - name: Require explicit staging-only approval on main
+      shell: bash
+      env:
+        APPROVAL: ${{ inputs.approve_staging_only }}
+      run: |
+        set -euo pipefail
+        test "$APPROVAL" = true
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        test "$GITHUB_RUN_ATTEMPT" = 1
+    - name: Install same prerequisite list as v214 (not byte-pinned environment)
+      shell: bash
+      run: |
+        set -euo pipefail
+        export DEBIAN_FRONTEND=noninteractive
+        sed -i '/focal-backports/d' /etc/apt/sources.list
+        sed -i 's#http://archive.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+        for attempt in 1 2 3; do
+          if [ "$attempt" -eq 2 ]; then
+            sed -i 's#http://azure.archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g; s#http://security.ubuntu.com/ubuntu#https://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          elif [ "$attempt" -eq 3 ]; then
+            sed -i 's#https://archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g; s#https://security.ubuntu.com/ubuntu#http://security.ubuntu.com/ubuntu#g' /etc/apt/sources.list
+          fi
+          apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update || true
+          if apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install -y --no-install-recommends git curl ca-certificates build-essential python3 python3-dev python3-setuptools python3-pip python3-pytest pkg-config libboost-all-dev libssl-dev libsqlite3-dev libpcap-dev libgsl-dev libprotobuf-dev protobuf-compiler libxml2-dev libxslt1-dev libevent-dev graphviz doxygen time; then exit 0; fi
+        done
+        exit 1
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Verify sealed source release without launch
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo '5548c23d9d9e29b7d5f7b1c67eba449399a3c49dc9ee9673591245e16b9751ad  hcraf_stage1am_f3_p12r_bound_staging_v05448_sources.zip' | sha256sum -c -
+        python3 -B - <<'PYCODE'
+        import hashlib,json,pathlib,stat,zipfile
+        with zipfile.ZipFile('hcraf_stage1am_f3_p12r_bound_staging_v05448_sources.zip') as z:
+         m=json.loads(z.read('MANIFEST248.json'));ns=z.namelist()
+         if m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST248.json'} or z.testzip() is not None:raise ValueError('MANIFEST248')
+         for n in ns:
+          q=pathlib.PurePosixPath(n)
+          if q.is_absolute() or '..' in q.parts or q.as_posix()!=n or chr(92) in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16) or z.getinfo(n).is_dir():raise ValueError('PATH:'+n)
+         for n,v in m['files'].items():
+          if hashlib.sha256(z.read(n)).hexdigest()!=v:raise ValueError('HASH:'+n)
+         pathlib.Path('v248_source').mkdir(exist_ok=False)
+         z.extractall('v248_source')
+        PYCODE
+        python3 -B v248_source/prepare248.py
+    - name: Retrieve exact ELF v246 without recompiling
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/16697364614/zip' -o v246_elf.zip
+        echo 'e7709f41eae925371063b0c0583d69bdc239a61862f3283006f16a631c29ce6b  v246_elf.zip' | sha256sum -c -
+    - name: Stage and verify 79 exact files; static loader plan only
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p result248
+        python3 -B v248_source/stage248.py --archive v246_elf.zip --stage stage248 --report result248/STAGING_RECEIPT248.json
+    - name: Preserve fail-closed report
+      if: always()
+      shell: bash
+      env:
+        JOB_STATUS: ${{ job.status }}
+      run: |
+        set -euo pipefail
+        mkdir -p result248
+        printf '%s\n' "$JOB_STATUS" > result248/job_status.txt
+        if [ ! -f result248/STAGING_RECEIPT248.json ]; then printf '%s\n' '{"status":"FAIL_CLOSED","execution_authorized":false,"new_simulator_invocations":0,"runner_execution_ready":false}' > result248/STAGING_RECEIPT248.json; fi
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-bound-staging-v05448-${{ github.run_id }}
+        path: result248/
+        if-no-files-found: error
+        retention-days: 90
