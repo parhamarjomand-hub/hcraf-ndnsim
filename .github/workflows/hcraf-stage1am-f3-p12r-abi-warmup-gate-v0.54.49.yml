@@ -1,0 +1,43 @@
+name: HCRAF F3 P12R ABI and Warmup30 Gate (v0.54.49)
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: ABI first; Warmup30 only after separate authorization and successful ABI receipt
+        type: choice
+        options:
+          - abi
+          - warmup
+        default: abi
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: hcraf-v249-one-host-gate
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && (inputs.phase == 'abi' || inputs.phase == 'warmup') }}
+    runs-on: [self-hosted, linux, x64, hcraf-v249-dedicated]
+    environment: ${{ inputs.phase == 'abi' && 'hcraf-v249-abi' || 'hcraf-v249-warmup' }}
+    timeout-minutes: 100
+    steps:
+      - name: Require authorized phase on exact repository and preprovisioned host
+        shell: bash
+        env:
+          PHASE: ${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          case "$PHASE" in abi|warmup) ;; *) exit 64 ;; esac
+          sudo -n /usr/local/sbin/hcraf-v249-run "$PHASE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hcraf-f3-p12r-v05449-${{ inputs.phase }}-${{ github.run_id }}
+          path: /var/lib/hcraf/v249-export/${{ github.run_id }}/
+          if-no-files-found: warn
+          retention-days: 90
