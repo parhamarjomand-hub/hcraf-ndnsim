@@ -1,0 +1,1087 @@
+name: HCRAF F3 P12R Hosted Warmup30 (v0.54.55)
+'on':
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Authorized frozen Warmup30 only
+        required: true
+        type: choice
+        options:
+        - warmup
+        default: warmup
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v249-one-host-gate
+  cancel-in-progress: false
+jobs:
+  warmup:
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.phase == 'warmup' }}
+    runs-on: ubuntu-24.04
+    environment: hcraf-v251-warmup
+    timeout-minutes: 150
+    steps:
+    - name: Require exact repository, first attempt and scoped protected decision
+      shell: bash
+      env:
+        ABI_RUN: '49648161048'
+        ABI_ARTIFACT: '16968553037'
+        WARMUP_APPROVAL: ${{ secrets.HCRAF251_WARMUP_APPROVAL }}
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        test "$GITHUB_RUN_ATTEMPT" = 1
+        [[ "$ABI_RUN" =~ ^[1-9][0-9]*$ && "$ABI_ARTIFACT" =~ ^[1-9][0-9]*$ ]]
+        test "$ABI_RUN" != "$GITHUB_RUN_ID"
+        test -n "$WARMUP_APPROVAL" || { echo 'Missing protected scoped Warmup approval'; exit 1; }
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Verify exact successful v254 preflight and checkpoint roundtrip evidence
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        export PF_RUN=49734722593
+        export PF_COMMIT=704009db710052da7163f96f5893b637b0a56a1f
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PF_RUN" > "$RUNNER_TEMP/pf255-run.json"
+        for id in 16970640163 16970530100; do
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > "$RUNNER_TEMP/pf255-$id.json"
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/pf255-$id.zip"
+        done
+        python3 - "$RUNNER_TEMP" <<'PYCODE'
+        import hashlib,json,os,sys,zipfile
+        from pathlib import Path
+        p=Path(sys.argv[1]); rid=int(os.environ['PF_RUN']); commit=os.environ['PF_COMMIT']; repo=os.environ['GITHUB_REPOSITORY']
+        def check(ok,msg):
+         if not ok: raise ValueError(msg)
+        def read(name):return json.loads((p/name).read_bytes())
+        def sha(raw):return hashlib.sha256(raw).hexdigest()
+        r=read('pf255-run.json')
+        for k,v in dict(id=rid,head_sha=commit,head_branch='main',status='completed',conclusion='success',event='workflow_dispatch',run_attempt=1,path='.github/workflows/hcraf-stage1am-f3-p12r-hosted-warmup-v0.54.54.yml').items():check(r.get(k)==v,'PREFLIGHT_RUN_'+k)
+        check(r['repository']['full_name']==repo,'PREFLIGHT_REPOSITORY')
+        pins={16970640163:('00','8ad5a1cac9c5cb2f748cf236b6c1bc2085a8663b29ee77c39bf5cd161f69f0b2'),16970530100:('status','a1b7647fa42ec6aafcc18ab7e49583e3cb2aed4ed65b877e549d169ed0066fd9')}
+        for aid,(suffix,digest) in pins.items():
+         m=read(f'pf255-{aid}.json'); path=p/f'pf255-{aid}.zip'
+         for k,v in dict(id=aid,name=f'hcraf-v254-preflight-{rid}-{suffix}',expired=False,digest='sha256:'+digest).items():check(m.get(k)==v,'PREFLIGHT_ARTIFACT_'+k)
+         for k,v in dict(id=rid,head_sha=commit,head_branch='main').items():check(m['workflow_run'].get(k)==v,'PREFLIGHT_ARTIFACT_RUN_'+k)
+         check(sha(path.read_bytes())==digest and path.stat().st_size==m['size_in_bytes'],'PREFLIGHT_ARCHIVE_HASH')
+        with zipfile.ZipFile(p/'pf255-16970640163.zip') as z:
+         check(z.namelist()==['PREFLIGHT254.json'],'PREFLIGHT_CHECKPOINT_LAYOUT'); payload=z.read('PREFLIGHT254.json')
+        with zipfile.ZipFile(p/'pf255-16970530100.zip') as z:
+         check(z.read('PREFLIGHT254.json')==payload and z.read('job_status.txt')==b'success\n','PREFLIGHT_STATUS'); ack=json.loads(z.read('ACK254.json'))
+        a=json.loads(payload)
+        for v,marker in [(a,'WARMUP_PREFLIGHT_ONLY_PASS'),(ack,'CHECKPOINT_ROUNDTRIP_PASS')]:
+         for k,x in dict(status=marker,run_id=rid,commit=commit,new_simulator_invocations=0,execution_authorized=False,warmup_execution_authorized=False,scientific_acceptance=False,sidecar_manifest_sha256='988e422c2373d630b46fef69f839ebe776ec20cd6f533d2e6e8cebadf3459fbc').items():check(v.get(k)==x,'PREFLIGHT_RECEIPT_'+k)
+        check(a['topology_counts']=={'T01':10,'T02':10,'T03':10} and a['plan_sha256']=='49ebea3efd8122a19484ce4fa993f8640645c36bfd9b37cd68be8a11337fd51f','PREFLIGHT_PLAN')
+        check(ack['artifact_id']==16970640163 and ack['artifact_sha256']==pins[16970640163][1] and ack['payload_sha256']==sha(payload),'PREFLIGHT_ACK_BINDING')
+        print('OFFICIAL_V254_PREFLIGHT_PINS_PASS')
+        PYCODE
+    - name: Authenticate immutable source and install into fresh root-owned directory
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - "$PWD/hcraf_stage1am_f3_p12r_hosted_abi_v05453_sources.zip" <<'PYCODE'
+        import hashlib, io, json, os, pathlib, stat, subprocess, sys, zipfile
+        from pathlib import Path
+        os.umask(0o022)
+        if os.geteuid()!=0: raise ValueError('ROOT_REQUIRED')
+        def trusted_dir(p):
+            for q in [p,*p.parents]:
+                s=q.lstat()
+                if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o022:
+                    raise ValueError('UNTRUSTED_PARENT:'+str(q))
+        def create(p,mode):
+            trusted_dir(p.parent)
+            p.mkdir(mode=mode,exist_ok=False)
+            p.chmod(mode)
+            trusted_dir(p)
+            s=p.lstat()
+            if s.st_gid!=0 or stat.S_IMODE(s.st_mode)!=mode: raise ValueError('DIRECTORY_MODE:'+str(p))
+            print('TRUSTED_DIR',str(p),oct(stat.S_IMODE(s.st_mode)),s.st_uid,s.st_gid,flush=True)
+        # Fresh VM only. Reject any pre-existing untrusted directory or symlink;
+        # never recursively chmod/chown pre-existing project paths.
+        release=Path('/hcraf-v2493/release'); state=Path('/hcraf-v2493/state')
+        # Single fresh top-level root: no dependency on /opt, /var or /tmp modes.
+        base=Path('/hcraf-v2493')
+        if release.parent!=base or state.parent!=base: raise ValueError('ROOT_BIND')
+        trusted_dir(base.parent)
+        if os.path.lexists(base): raise ValueError('PROJECT_ROOT_ALREADY_EXISTS:'+str(base))
+        create(base,0o755);create(release,0o755);create(state,0o700)
+        raw=Path(sys.argv[1]).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!='22356b13a4ea369ea348d46222527f344b6283d86267c090ff37cef6e2728e06': raise ValueError('RELEASE_ARCHIVE_PIN')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            m=json.loads(z.read('MANIFEST2491.json'));ns=z.namelist()
+            if m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST2491.json'} or z.testzip() is not None: raise ValueError('MANIFEST')
+            for n in ns:
+                q=pathlib.PurePosixPath(n)
+                if q.is_absolute() or '..' in q.parts or q.as_posix()!=n or chr(92) in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16) or z.getinfo(n).is_dir(): raise ValueError('PATH:'+n)
+            for n,v in m['files'].items():
+                if hashlib.sha256(z.read(n)).hexdigest()!=v: raise ValueError('HASH:'+n)
+            z.extractall(release)
+        subprocess.run([sys.executable,'-I','-B',str(release/'unpack2491.py'),str(release/'parent249.zip'),str(release/'parent')],check=True)
+        # Same original runtime trust function checks both manifests and every ancestor.
+        sys.path.insert(0,str(release))
+        import hosted2491 as h
+        print('RELEASE_TRUST_PASS',h.check_release(),flush=True)
+        h.r.trusted(state)
+        for q in release.rglob('*'):
+            h.r.trusted(q)
+        print('ROOT_INSTALL_TRUST_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/release/hosted2491.py --verify-release-only
+        sudo -n /usr/sbin/useradd --system --no-create-home --user-group --shell /usr/sbin/nologin hcraf2491candidate
+    - name: Check host kernel containment prerequisites before ELF download
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - <<'PYCODE'
+        import os, pathlib, stat, sys
+        root=pathlib.Path('/sys/fs/cgroup')
+        if os.geteuid()!=0 or not (root/'cgroup.controllers').is_file() or os.statvfs(root).f_flag & os.ST_RDONLY:
+            raise ValueError('HOST_CGROUP_V2_RW_REQUIRED')
+        probe=root/('hcraf249-precheck-'+str(os.getpid()))
+        probe.mkdir(mode=0o755,exist_ok=False)
+        try:
+            if not (probe/'cgroup.kill').is_file() or not (probe/'cgroup.procs').is_file() or not (probe/'cgroup.events').is_file():
+                raise ValueError('HOST_CGROUP_INTERFACE_REQUIRED')
+            if (probe/'cgroup.procs').read_text().strip() or dict(x.split() for x in (probe/'cgroup.events').read_text().splitlines()).get('populated')!='0':
+                raise ValueError('HOST_CGROUP_NOT_EMPTY')
+            (probe/'cgroup.kill').write_text('1')
+        finally:
+            probe.rmdir()
+        print('CGROUP_V2_CREATE_KILL_REMOVE_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/unshare --net --ipc -- /usr/bin/true
+        command -v cc >/dev/null
+        echo 'HOST_KERNEL_PREREQUISITES_PASS'
+    - name: Install exact v251 sidecar only
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - "$PWD/hcraf_stage1am_f3_p12r_hosted_warmup_v05454_sources.zip" <<'PYCODE'
+        import hashlib,io,json,os,pathlib,stat,sys,zipfile
+        from pathlib import Path
+        os.umask(0o022)
+        base=Path('/hcraf-v2493'); dst=base/'sidecar251'
+        for p in (base,*base.parents):
+         s=p.lstat()
+         if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o022:raise ValueError('UNTRUSTED_PARENT:'+str(p))
+        raw=Path(sys.argv[1]).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!='d3dbd59ccdac74d3b33c0d21bd7900c7d6bac0a54f91e3af63594ded7686d5d2':raise ValueError('SIDECAR_ARCHIVE_PIN')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+         m=json.loads(z.read('MANIFEST251.json'));names=z.namelist()
+         expected={'audit250.py','campaign250.py','hosted251.py','probe252.py'}
+         if set(m['files'])!=expected or m['execution_authorized'] is not False or len(names)!=len(set(names)) or set(names)!=expected|{'MANIFEST251.json'} or z.testzip() is not None:raise ValueError('SIDECAR_MANIFEST')
+         for n,v in m['files'].items():
+          if hashlib.sha256(z.read(n)).hexdigest()!=v or stat.S_ISLNK(z.getinfo(n).external_attr>>16):raise ValueError('SIDECAR_MEMBER')
+         dst.mkdir(mode=0o755,exist_ok=False)
+         for n in names:
+          with (dst/n).open('xb') as f:f.write(z.read(n))
+          (dst/n).chmod(0o444)
+        PYCODE
+    - name: Direct isolated sidecar release verification (no Candidate execution)
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py --verify-release-only
+    - name: Fetch official successful ABI run and artifact metadata
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ABI_RUN: '49648161048'
+        ABI_ARTIFACT: '16968553037'
+      run: |
+        set -euo pipefail
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ABI_RUN" > "$RUNNER_TEMP/abi_run251.json"
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ABI_ARTIFACT" > "$RUNNER_TEMP/abi_artifact251.json"
+        python3 - "$RUNNER_TEMP/abi_run251.json" "$RUNNER_TEMP/abi_artifact251.json" "$ABI_RUN" "$ABI_ARTIFACT" <<'PYCODE'
+        import sys,json
+        r=json.load(open(sys.argv[1]));a=json.load(open(sys.argv[2]));run=int(sys.argv[3]);art=int(sys.argv[4])
+        if r['id']!=run or r['conclusion']!='success' or r['status']!='completed' or r['run_attempt']!=1 or a['id']!=art or a['workflow_run']['id']!=run or a['expired'] or a['size_in_bytes']>8*1024*1024:raise ValueError('PRIOR_ABI_METADATA')
+        PYCODE
+        curl --fail --silent --show-error --location --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ABI_ARTIFACT/zip" -o "$RUNNER_TEMP/abi251.zip"
+    - name: Retrieve exact ELF v246 without rebuilding
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/16697364614/zip' -o "$RUNNER_TEMP/v246_elf.zip"
+        echo 'e7709f41eae925371063b0c0583d69bdc239a61862f3283006f16a631c29ce6b  '"$RUNNER_TEMP/v246_elf.zip" | sha256sum -c -
+        sudo -n mv "$RUNNER_TEMP/v246_elf.zip" /hcraf-v2493/state/v246_elf.zip
+        sudo -n chown root:root /hcraf-v2493/state/v246_elf.zip
+        sudo -n chmod 0444 /hcraf-v2493/state/v246_elf.zip
+    - name: Stage pinned libraries in historical container, never launch Candidate there
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n docker run --rm \
+          -v /hcraf-v2493/state:/work \
+          -v /hcraf-v2493/release/parent:/src:ro \
+          -v /hcraf-v2493/release/stage2491.sh:/stage2491.sh:ro \
+          ubuntu:20.04 /bin/bash /stage2491.sh
+    - name: Validate authentic ABI artifact, scoped decision and new VM ABI probe
+      shell: bash
+      env:
+        ABI_RUN: '49648161048'
+        ABI_ARTIFACT: '16968553037'
+        WARMUP_APPROVAL: ${{ secrets.HCRAF251_WARMUP_APPROVAL }}
+      run: |
+        set -euo pipefail
+        printf '%s' "$WARMUP_APPROVAL" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py begin "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --abi-zip "$RUNNER_TEMP/abi251.zip" --run-meta "$RUNNER_TEMP/abi_run251.json" --artifact-meta "$RUNNER_TEMP/abi_artifact251.json" --abi-run "$ABI_RUN" --abi-artifact "$ABI_ARTIFACT"
+    - name: Export campaign intent
+      shell: bash
+      run: |
+        set -euo pipefail
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 0 > "$RUNNER_TEMP/checkpoint251-00.zip")
+    - name: Publish immutable checkpoint 00
+      id: upload00
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-00
+        path: ${{ runner.temp }}/checkpoint251-00.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 00 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload00.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload00.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 0 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 01, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 1
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 1 > "$RUNNER_TEMP/checkpoint251-01.zip")
+    - name: Publish immutable checkpoint 01
+      id: upload01
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-01
+        path: ${{ runner.temp }}/checkpoint251-01.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 01 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload01.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload01.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 1 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 02, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 2
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 2 > "$RUNNER_TEMP/checkpoint251-02.zip")
+    - name: Publish immutable checkpoint 02
+      id: upload02
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-02
+        path: ${{ runner.temp }}/checkpoint251-02.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 02 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload02.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload02.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 2 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 03, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 3
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 3 > "$RUNNER_TEMP/checkpoint251-03.zip")
+    - name: Publish immutable checkpoint 03
+      id: upload03
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-03
+        path: ${{ runner.temp }}/checkpoint251-03.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 03 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload03.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload03.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 3 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 04, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 4
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 4 > "$RUNNER_TEMP/checkpoint251-04.zip")
+    - name: Publish immutable checkpoint 04
+      id: upload04
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-04
+        path: ${{ runner.temp }}/checkpoint251-04.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 04 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload04.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload04.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 4 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 05, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 5
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 5 > "$RUNNER_TEMP/checkpoint251-05.zip")
+    - name: Publish immutable checkpoint 05
+      id: upload05
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-05
+        path: ${{ runner.temp }}/checkpoint251-05.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 05 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload05.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload05.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 5 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 06, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 6
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 6 > "$RUNNER_TEMP/checkpoint251-06.zip")
+    - name: Publish immutable checkpoint 06
+      id: upload06
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-06
+        path: ${{ runner.temp }}/checkpoint251-06.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 06 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload06.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload06.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 6 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 07, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 7
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 7 > "$RUNNER_TEMP/checkpoint251-07.zip")
+    - name: Publish immutable checkpoint 07
+      id: upload07
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-07
+        path: ${{ runner.temp }}/checkpoint251-07.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 07 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload07.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload07.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 7 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 08, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 8
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 8 > "$RUNNER_TEMP/checkpoint251-08.zip")
+    - name: Publish immutable checkpoint 08
+      id: upload08
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-08
+        path: ${{ runner.temp }}/checkpoint251-08.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 08 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload08.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload08.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 8 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 09, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 9
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 9 > "$RUNNER_TEMP/checkpoint251-09.zip")
+    - name: Publish immutable checkpoint 09
+      id: upload09
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-09
+        path: ${{ runner.temp }}/checkpoint251-09.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 09 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload09.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload09.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 9 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 10, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 10
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 10 > "$RUNNER_TEMP/checkpoint251-10.zip")
+    - name: Publish immutable checkpoint 10
+      id: upload10
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-10
+        path: ${{ runner.temp }}/checkpoint251-10.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 10 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload10.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload10.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 10 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 11, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 11
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 11 > "$RUNNER_TEMP/checkpoint251-11.zip")
+    - name: Publish immutable checkpoint 11
+      id: upload11
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-11
+        path: ${{ runner.temp }}/checkpoint251-11.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 11 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload11.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload11.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 11 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 12, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 12
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 12 > "$RUNNER_TEMP/checkpoint251-12.zip")
+    - name: Publish immutable checkpoint 12
+      id: upload12
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-12
+        path: ${{ runner.temp }}/checkpoint251-12.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 12 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload12.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload12.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 12 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 13, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 13
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 13 > "$RUNNER_TEMP/checkpoint251-13.zip")
+    - name: Publish immutable checkpoint 13
+      id: upload13
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-13
+        path: ${{ runner.temp }}/checkpoint251-13.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 13 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload13.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload13.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 13 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 14, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 14
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 14 > "$RUNNER_TEMP/checkpoint251-14.zip")
+    - name: Publish immutable checkpoint 14
+      id: upload14
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-14
+        path: ${{ runner.temp }}/checkpoint251-14.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 14 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload14.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload14.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 14 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 15, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 15
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 15 > "$RUNNER_TEMP/checkpoint251-15.zip")
+    - name: Publish immutable checkpoint 15
+      id: upload15
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-15
+        path: ${{ runner.temp }}/checkpoint251-15.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 15 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload15.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload15.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 15 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 16, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 16
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 16 > "$RUNNER_TEMP/checkpoint251-16.zip")
+    - name: Publish immutable checkpoint 16
+      id: upload16
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-16
+        path: ${{ runner.temp }}/checkpoint251-16.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 16 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload16.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload16.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 16 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 17, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 17
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 17 > "$RUNNER_TEMP/checkpoint251-17.zip")
+    - name: Publish immutable checkpoint 17
+      id: upload17
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-17
+        path: ${{ runner.temp }}/checkpoint251-17.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 17 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload17.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload17.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 17 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 18, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 18
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 18 > "$RUNNER_TEMP/checkpoint251-18.zip")
+    - name: Publish immutable checkpoint 18
+      id: upload18
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-18
+        path: ${{ runner.temp }}/checkpoint251-18.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 18 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload18.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload18.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 18 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 19, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 19
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 19 > "$RUNNER_TEMP/checkpoint251-19.zip")
+    - name: Publish immutable checkpoint 19
+      id: upload19
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-19
+        path: ${{ runner.temp }}/checkpoint251-19.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 19 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload19.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload19.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 19 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 20, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 20
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 20 > "$RUNNER_TEMP/checkpoint251-20.zip")
+    - name: Publish immutable checkpoint 20
+      id: upload20
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-20
+        path: ${{ runner.temp }}/checkpoint251-20.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 20 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload20.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload20.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 20 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 21, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 21
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 21 > "$RUNNER_TEMP/checkpoint251-21.zip")
+    - name: Publish immutable checkpoint 21
+      id: upload21
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-21
+        path: ${{ runner.temp }}/checkpoint251-21.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 21 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload21.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload21.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 21 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 22, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 22
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 22 > "$RUNNER_TEMP/checkpoint251-22.zip")
+    - name: Publish immutable checkpoint 22
+      id: upload22
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-22
+        path: ${{ runner.temp }}/checkpoint251-22.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 22 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload22.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload22.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 22 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 23, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 23
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 23 > "$RUNNER_TEMP/checkpoint251-23.zip")
+    - name: Publish immutable checkpoint 23
+      id: upload23
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-23
+        path: ${{ runner.temp }}/checkpoint251-23.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 23 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload23.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload23.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 23 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 24, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 24
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 24 > "$RUNNER_TEMP/checkpoint251-24.zip")
+    - name: Publish immutable checkpoint 24
+      id: upload24
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-24
+        path: ${{ runner.temp }}/checkpoint251-24.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 24 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload24.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload24.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 24 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 25, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 25
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 25 > "$RUNNER_TEMP/checkpoint251-25.zip")
+    - name: Publish immutable checkpoint 25
+      id: upload25
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-25
+        path: ${{ runner.temp }}/checkpoint251-25.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 25 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload25.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload25.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 25 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 26, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 26
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 26 > "$RUNNER_TEMP/checkpoint251-26.zip")
+    - name: Publish immutable checkpoint 26
+      id: upload26
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-26
+        path: ${{ runner.temp }}/checkpoint251-26.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 26 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload26.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload26.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 26 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 27, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 27
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 27 > "$RUNNER_TEMP/checkpoint251-27.zip")
+    - name: Publish immutable checkpoint 27
+      id: upload27
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-27
+        path: ${{ runner.temp }}/checkpoint251-27.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 27 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload27.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload27.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 27 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 28, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 28
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 28 > "$RUNNER_TEMP/checkpoint251-28.zip")
+    - name: Publish immutable checkpoint 28
+      id: upload28
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-28
+        path: ${{ runner.temp }}/checkpoint251-28.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 28 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload28.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload28.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 28 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 29, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 29
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 29 > "$RUNNER_TEMP/checkpoint251-29.zip")
+    - name: Publish immutable checkpoint 29
+      id: upload29
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-29
+        path: ${{ runner.temp }}/checkpoint251-29.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 29 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload29.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload29.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 29 --digest "$ART_DIGEST"
+    - name: Execute only frozen row 30, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 30
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 30 > "$RUNNER_TEMP/checkpoint251-30.zip")
+    - name: Publish immutable checkpoint 30
+      id: upload30
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-30
+        path: ${{ runner.temp }}/checkpoint251-30.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 30 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload30.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload30.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 30 --digest "$ART_DIGEST"
+    - name: Finalize and audit 30-row campaign
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py finish "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 31 > "$RUNNER_TEMP/checkpoint251-31.zip")
+    - name: Publish immutable checkpoint 31
+      id: upload31
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v251-${{ github.run_id }}-31
+        path: ${{ runner.temp }}/checkpoint251-31.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 31 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload31.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload31.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" | sudo -n /usr/bin/python3 -I -B /hcraf-v2493/sidecar251/hosted251.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 31 --digest "$ART_DIGEST"
+    - name: Export final status only; never retry failed or unknown rows
+      shell: bash
+      if: always()
+      env:
+        JOB_STATUS: ${{ job.status }}
+      run: |
+        set -euo pipefail
+        mkdir -p status251
+        printf '%s\n' "$JOB_STATUS" > status251/job_status.txt
+        for f in /hcraf-v2493/state/control251/FAILED.json /hcraf-v2493/state/control251/ack31.json; do
+         if sudo -n test -f "$f"; then sudo -n cat "$f" > "status251/$(basename "$f")"; fi
+        done
+        printf '%s\n' '{"scientific_acceptance":false,"engineering_execution_authorized":false,"F3_ready":false,"GO_FREEZE":false,"no_retry":true}' > status251/LOCKS.json
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-v251-${{ github.run_id }}-status
+        path: status251/
+        if-no-files-found: error
+        retention-days: 90
