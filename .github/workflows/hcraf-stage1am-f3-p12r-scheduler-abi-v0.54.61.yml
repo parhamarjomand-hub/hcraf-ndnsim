@@ -1,0 +1,328 @@
+name: HCRAF F3 P12R Scheduler Candidate Preflight and ABI (v0.54.61)
+'on':
+  workflow_dispatch:
+    inputs:
+      request_abi:
+        description: After preflight, wait for the separately protected ABI job. No simulation.
+        type: boolean
+        default: true
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v249-one-host-gate
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    environment: hcraf-v2491-preflight
+    timeout-minutes: 50
+    outputs:
+      stage_sha256: ${{ steps.stage.outputs.stage_sha256 }}
+    steps:
+    - name: Require exact repository and first attempt
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        test "$GITHUB_RUN_ATTEMPT" = 1
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Authenticate immutable source and install into fresh root-owned directory
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - "$PWD/hcraf_stage1am_f3_p12r_hosted_abi_v05461_sources.zip" <<'PYCODE'
+        import hashlib, io, json, os, pathlib, stat, subprocess, sys, zipfile
+        from pathlib import Path
+        os.umask(0o022)
+        if os.geteuid()!=0: raise ValueError('ROOT_REQUIRED')
+        def trusted_dir(p):
+            for q in [p,*p.parents]:
+                s=q.lstat()
+                if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o022:
+                    raise ValueError('UNTRUSTED_PARENT:'+str(q))
+        def create(p,mode):
+            trusted_dir(p.parent)
+            p.mkdir(mode=mode,exist_ok=False)
+            p.chmod(mode)
+            trusted_dir(p)
+            s=p.lstat()
+            if s.st_gid!=0 or stat.S_IMODE(s.st_mode)!=mode: raise ValueError('DIRECTORY_MODE:'+str(p))
+            print('TRUSTED_DIR',str(p),oct(stat.S_IMODE(s.st_mode)),s.st_uid,s.st_gid,flush=True)
+        # Fresh VM only. Reject any pre-existing untrusted directory or symlink;
+        # never recursively chmod/chown pre-existing project paths.
+        release=Path('/hcraf-v261/release'); state=Path('/hcraf-v261/state')
+        # Single fresh top-level root: no dependency on /opt, /var or /tmp modes.
+        base=Path('/hcraf-v261')
+        if release.parent!=base or state.parent!=base: raise ValueError('ROOT_BIND')
+        trusted_dir(base.parent)
+        if os.path.lexists(base): raise ValueError('PROJECT_ROOT_ALREADY_EXISTS:'+str(base))
+        create(base,0o755);create(release,0o755);create(state,0o700)
+        raw=Path(sys.argv[1]).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!='1122535485c99caf6de8578329a6d414d19613348291bb6d3b464fb48ed85d7b': raise ValueError('RELEASE_ARCHIVE_PIN')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            m=json.loads(z.read('MANIFEST261.json'));ns=z.namelist()
+            if m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST261.json'} or z.testzip() is not None: raise ValueError('MANIFEST')
+            for n in ns:
+                q=pathlib.PurePosixPath(n)
+                if q.is_absolute() or '..' in q.parts or q.as_posix()!=n or chr(92) in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16) or z.getinfo(n).is_dir(): raise ValueError('PATH:'+n)
+            for n,v in m['files'].items():
+                if hashlib.sha256(z.read(n)).hexdigest()!=v: raise ValueError('HASH:'+n)
+            z.extractall(release)
+        subprocess.run([sys.executable,'-I','-B',str(release/'unpack2491.py'),str(release/'parent249.zip'),str(release/'parent')],check=True)
+        # Same original runtime trust function checks both manifests and every ancestor.
+        sys.path.insert(0,str(release))
+        import hosted261 as h
+        print('RELEASE_TRUST_PASS',h.check_release(),flush=True)
+        h.r.trusted(state)
+        for q in release.rglob('*'):
+            h.r.trusted(q)
+        print('ROOT_INSTALL_TRUST_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/release/hosted261.py --verify-release-only
+        sudo -n /usr/sbin/useradd --system --no-create-home --user-group --shell /usr/sbin/nologin hcraf261candidate
+    - name: Check host kernel containment prerequisites before ELF download
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - <<'PYCODE'
+        import os, pathlib, stat, sys
+        root=pathlib.Path('/sys/fs/cgroup')
+        if os.geteuid()!=0 or not (root/'cgroup.controllers').is_file() or os.statvfs(root).f_flag & os.ST_RDONLY:
+            raise ValueError('HOST_CGROUP_V2_RW_REQUIRED')
+        probe=root/('hcraf249-precheck-'+str(os.getpid()))
+        probe.mkdir(mode=0o755,exist_ok=False)
+        try:
+            if not (probe/'cgroup.kill').is_file() or not (probe/'cgroup.procs').is_file() or not (probe/'cgroup.events').is_file():
+                raise ValueError('HOST_CGROUP_INTERFACE_REQUIRED')
+            if (probe/'cgroup.procs').read_text().strip() or dict(x.split() for x in (probe/'cgroup.events').read_text().splitlines()).get('populated')!='0':
+                raise ValueError('HOST_CGROUP_NOT_EMPTY')
+            (probe/'cgroup.kill').write_text('1')
+        finally:
+            probe.rmdir()
+        print('CGROUP_V2_CREATE_KILL_REMOVE_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/unshare --net --ipc -- /usr/bin/true
+        command -v cc >/dev/null
+        echo 'HOST_KERNEL_PREREQUISITES_PASS'
+    - name: Retrieve exact ELF from successful Run 50120102615 without rebuilding
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/17153336762/zip' -o "$RUNNER_TEMP/v259_elf.zip"
+        echo 'a7dbd864049edb1350abb9321134cb0ecf20ce6817f5e5c948f8dd987a583018  '"$RUNNER_TEMP/v259_elf.zip" | sha256sum -c -
+        sudo -n mv "$RUNNER_TEMP/v259_elf.zip" /hcraf-v261/state/v259_elf.zip
+        sudo -n chown root:root /hcraf-v261/state/v259_elf.zip
+        sudo -n chmod 0444 /hcraf-v261/state/v259_elf.zip
+    - name: Stage pinned libraries in historical container, never launch Candidate there
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n docker run --rm \
+          -v /hcraf-v261/state:/work \
+          -v /hcraf-v261/release:/src:ro \
+          -v /hcraf-v261/release/stage261.sh:/stage261.sh:ro \
+          ubuntu:20.04 /bin/bash /stage261.sh
+    - name: Host isolation fixtures only (no Candidate loader or launch)
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/release/hosted261.py preflight "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" none
+    - name: Publish exact staged receipt hash for protected ABI in this Run
+      id: stage
+      shell: bash
+      run: |
+        set -euo pipefail
+        h=$(sudo -n sha256sum /hcraf-v261/state/result/STAGING_RECEIPT261.json | cut -d" " -f1)
+        [[ "$h" =~ ^[0-9a-f]{64}$ ]]
+        printf 'stage_sha256=%s\n' "$h" >> "$GITHUB_OUTPUT"
+    - name: Export receipt and logs (no acceptance inferred from job status)
+      if: always()
+      shell: bash
+      env:
+        JOB_STATUS: ${{ job.status }}
+        PHASE: preflight
+      run: |
+        set -euo pipefail
+        mkdir -p result261
+        sudo -n namei -l /hcraf-v261/release/parent/MANIFEST249.json /hcraf-v261/state > result261/path_modes.txt 2>&1 || true
+        if sudo -n test -d /hcraf-v261/state/result; then
+          sudo -n cp -a /hcraf-v261/state/result/. result261/
+          sudo -n chown -R "$(id -u):$(id -g)" result261
+        fi
+        printf '%s\n' "$JOB_STATUS" > result261/job_status.txt
+        printf '%s\n' "$PHASE" > result261/phase.txt
+        if [ ! -f result261/HOST_RECEIPT261.json ]; then printf '%s\n' '{"status":"HOST_GATE_INCOMPLETE","scientific_acceptance":false,"warmup_execution_authorized":false}' > result261/INCOMPLETE.json; fi
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-preflight-v05461-${{ github.run_id }}
+        path: result261/
+        if-no-files-found: error
+        retention-days: 90
+  abi:
+    needs: preflight
+    if: ${{ needs.preflight.result == 'success' && inputs.request_abi && github.ref == 'refs/heads/main' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    environment: hcraf-v2491-abi
+    timeout-minutes: 50
+    steps:
+    - name: Require exact repository and first attempt
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        test "$GITHUB_RUN_ATTEMPT" = 1
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Authenticate immutable source and install into fresh root-owned directory
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - "$PWD/hcraf_stage1am_f3_p12r_hosted_abi_v05461_sources.zip" <<'PYCODE'
+        import hashlib, io, json, os, pathlib, stat, subprocess, sys, zipfile
+        from pathlib import Path
+        os.umask(0o022)
+        if os.geteuid()!=0: raise ValueError('ROOT_REQUIRED')
+        def trusted_dir(p):
+            for q in [p,*p.parents]:
+                s=q.lstat()
+                if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o022:
+                    raise ValueError('UNTRUSTED_PARENT:'+str(q))
+        def create(p,mode):
+            trusted_dir(p.parent)
+            p.mkdir(mode=mode,exist_ok=False)
+            p.chmod(mode)
+            trusted_dir(p)
+            s=p.lstat()
+            if s.st_gid!=0 or stat.S_IMODE(s.st_mode)!=mode: raise ValueError('DIRECTORY_MODE:'+str(p))
+            print('TRUSTED_DIR',str(p),oct(stat.S_IMODE(s.st_mode)),s.st_uid,s.st_gid,flush=True)
+        # Fresh VM only. Reject any pre-existing untrusted directory or symlink;
+        # never recursively chmod/chown pre-existing project paths.
+        release=Path('/hcraf-v261/release'); state=Path('/hcraf-v261/state')
+        # Single fresh top-level root: no dependency on /opt, /var or /tmp modes.
+        base=Path('/hcraf-v261')
+        if release.parent!=base or state.parent!=base: raise ValueError('ROOT_BIND')
+        trusted_dir(base.parent)
+        if os.path.lexists(base): raise ValueError('PROJECT_ROOT_ALREADY_EXISTS:'+str(base))
+        create(base,0o755);create(release,0o755);create(state,0o700)
+        raw=Path(sys.argv[1]).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!='1122535485c99caf6de8578329a6d414d19613348291bb6d3b464fb48ed85d7b': raise ValueError('RELEASE_ARCHIVE_PIN')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            m=json.loads(z.read('MANIFEST261.json'));ns=z.namelist()
+            if m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST261.json'} or z.testzip() is not None: raise ValueError('MANIFEST')
+            for n in ns:
+                q=pathlib.PurePosixPath(n)
+                if q.is_absolute() or '..' in q.parts or q.as_posix()!=n or chr(92) in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16) or z.getinfo(n).is_dir(): raise ValueError('PATH:'+n)
+            for n,v in m['files'].items():
+                if hashlib.sha256(z.read(n)).hexdigest()!=v: raise ValueError('HASH:'+n)
+            z.extractall(release)
+        subprocess.run([sys.executable,'-I','-B',str(release/'unpack2491.py'),str(release/'parent249.zip'),str(release/'parent')],check=True)
+        # Same original runtime trust function checks both manifests and every ancestor.
+        sys.path.insert(0,str(release))
+        import hosted261 as h
+        print('RELEASE_TRUST_PASS',h.check_release(),flush=True)
+        h.r.trusted(state)
+        for q in release.rglob('*'):
+            h.r.trusted(q)
+        print('ROOT_INSTALL_TRUST_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/release/hosted261.py --verify-release-only
+        sudo -n /usr/sbin/useradd --system --no-create-home --user-group --shell /usr/sbin/nologin hcraf261candidate
+    - name: Check host kernel containment prerequisites before ELF download
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - <<'PYCODE'
+        import os, pathlib, stat, sys
+        root=pathlib.Path('/sys/fs/cgroup')
+        if os.geteuid()!=0 or not (root/'cgroup.controllers').is_file() or os.statvfs(root).f_flag & os.ST_RDONLY:
+            raise ValueError('HOST_CGROUP_V2_RW_REQUIRED')
+        probe=root/('hcraf249-precheck-'+str(os.getpid()))
+        probe.mkdir(mode=0o755,exist_ok=False)
+        try:
+            if not (probe/'cgroup.kill').is_file() or not (probe/'cgroup.procs').is_file() or not (probe/'cgroup.events').is_file():
+                raise ValueError('HOST_CGROUP_INTERFACE_REQUIRED')
+            if (probe/'cgroup.procs').read_text().strip() or dict(x.split() for x in (probe/'cgroup.events').read_text().splitlines()).get('populated')!='0':
+                raise ValueError('HOST_CGROUP_NOT_EMPTY')
+            (probe/'cgroup.kill').write_text('1')
+        finally:
+            probe.rmdir()
+        print('CGROUP_V2_CREATE_KILL_REMOVE_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/unshare --net --ipc -- /usr/bin/true
+        command -v cc >/dev/null
+        echo 'HOST_KERNEL_PREREQUISITES_PASS'
+    - name: Verify new independently sourced ABI decision before downloading ELF
+      shell: bash
+      env:
+        ABI_APPROVAL: ${{ secrets.HCRAF261_ABI_APPROVAL }}
+        EXPECTED_STAGE: ${{ needs.preflight.outputs.stage_sha256 }}
+      run: |
+        set -euo pipefail
+        test -n "$ABI_APPROVAL"
+        printf '%s' "$ABI_APPROVAL" | sudo -n /usr/bin/python3 -I -B /hcraf-v261/release/hosted261.py check-decision "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" "$EXPECTED_STAGE"
+    - name: Retrieve exact ELF from successful Run 50120102615 without rebuilding
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/17153336762/zip' -o "$RUNNER_TEMP/v259_elf.zip"
+        echo 'a7dbd864049edb1350abb9321134cb0ecf20ce6817f5e5c948f8dd987a583018  '"$RUNNER_TEMP/v259_elf.zip" | sha256sum -c -
+        sudo -n mv "$RUNNER_TEMP/v259_elf.zip" /hcraf-v261/state/v259_elf.zip
+        sudo -n chown root:root /hcraf-v261/state/v259_elf.zip
+        sudo -n chmod 0444 /hcraf-v261/state/v259_elf.zip
+    - name: Stage pinned libraries in historical container, never launch Candidate there
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n docker run --rm \
+          -v /hcraf-v261/state:/work \
+          -v /hcraf-v261/release:/src:ro \
+          -v /hcraf-v261/release/stage261.sh:/stage261.sh:ro \
+          ubuntu:20.04 /bin/bash /stage261.sh
+    - name: ABI only after actual scoped decision in protected environment
+      shell: bash
+      env:
+        ABI_APPROVAL: ${{ secrets.HCRAF261_ABI_APPROVAL }}
+        EXPECTED_STAGE: ${{ needs.preflight.outputs.stage_sha256 }}
+      run: |
+        set -euo pipefail
+        test -n "$ABI_APPROVAL"
+        printf '%s' "$ABI_APPROVAL" | sudo -n /usr/bin/python3 -I -B /hcraf-v261/release/hosted261.py abi "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" "$EXPECTED_STAGE"
+    - name: Export receipt and logs (no acceptance inferred from job status)
+      if: always()
+      shell: bash
+      env:
+        JOB_STATUS: ${{ job.status }}
+        PHASE: abi
+      run: |
+        set -euo pipefail
+        mkdir -p result261
+        sudo -n namei -l /hcraf-v261/release/parent/MANIFEST249.json /hcraf-v261/state > result261/path_modes.txt 2>&1 || true
+        if sudo -n test -d /hcraf-v261/state/result; then
+          sudo -n cp -a /hcraf-v261/state/result/. result261/
+          sudo -n chown -R "$(id -u):$(id -g)" result261
+        fi
+        printf '%s\n' "$JOB_STATUS" > result261/job_status.txt
+        printf '%s\n' "$PHASE" > result261/phase.txt
+        if [ ! -f result261/HOST_RECEIPT261.json ]; then printf '%s\n' '{"status":"HOST_GATE_INCOMPLETE","scientific_acceptance":false,"warmup_execution_authorized":false}' > result261/INCOMPLETE.json; fi
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-f3-p12r-abi-v05461-${{ github.run_id }}
+        path: result261/
+        if-no-files-found: error
+        retention-days: 90
