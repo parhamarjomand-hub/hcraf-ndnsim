@@ -1,0 +1,1941 @@
+name: HCRAF F3 P12R Scheduler Warmup30 (v0.54.63)
+'on':
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: Exact new Scheduler Candidate, scoped 30-row Warmup only; new protected approval required.
+        required: true
+        type: choice
+        options:
+        - warmup
+        default: warmup
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v249-one-host-gate
+  cancel-in-progress: false
+jobs:
+  warmup:
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.phase == 'warmup' }}
+    runs-on: ubuntu-24.04
+    environment: hcraf-v251-warmup
+    timeout-minutes: 150
+    steps:
+    - name: Require exact repository and first attempt
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$GITHUB_REPOSITORY" = parhamarjomand-hub/hcraf-ndnsim
+        test "$GITHUB_REF" = refs/heads/main
+        test "$GITHUB_EVENT_NAME" = workflow_dispatch
+        test "$GITHUB_RUN_ATTEMPT" = 1
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Authenticate immutable source and install into fresh root-owned directory
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - "$PWD/hcraf_stage1am_f3_p12r_hosted_abi_v05461_sources.zip" <<'PYCODE'
+        import hashlib, io, json, os, pathlib, stat, subprocess, sys, zipfile
+        from pathlib import Path
+        os.umask(0o022)
+        if os.geteuid()!=0: raise ValueError('ROOT_REQUIRED')
+        def trusted_dir(p):
+            for q in [p,*p.parents]:
+                s=q.lstat()
+                if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o022:
+                    raise ValueError('UNTRUSTED_PARENT:'+str(q))
+        def create(p,mode):
+            trusted_dir(p.parent)
+            p.mkdir(mode=mode,exist_ok=False)
+            p.chmod(mode)
+            trusted_dir(p)
+            s=p.lstat()
+            if s.st_gid!=0 or stat.S_IMODE(s.st_mode)!=mode: raise ValueError('DIRECTORY_MODE:'+str(p))
+            print('TRUSTED_DIR',str(p),oct(stat.S_IMODE(s.st_mode)),s.st_uid,s.st_gid,flush=True)
+        # Fresh VM only. Reject any pre-existing untrusted directory or symlink;
+        # never recursively chmod/chown pre-existing project paths.
+        release=Path('/hcraf-v261/release'); state=Path('/hcraf-v261/state')
+        # Single fresh top-level root: no dependency on /opt, /var or /tmp modes.
+        base=Path('/hcraf-v261')
+        if release.parent!=base or state.parent!=base: raise ValueError('ROOT_BIND')
+        trusted_dir(base.parent)
+        if os.path.lexists(base): raise ValueError('PROJECT_ROOT_ALREADY_EXISTS:'+str(base))
+        create(base,0o755);create(release,0o755);create(state,0o700)
+        raw=Path(sys.argv[1]).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!='1122535485c99caf6de8578329a6d414d19613348291bb6d3b464fb48ed85d7b': raise ValueError('RELEASE_ARCHIVE_PIN')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            m=json.loads(z.read('MANIFEST261.json'));ns=z.namelist()
+            if m['execution_authorized'] is not False or len(ns)!=len(set(ns)) or set(ns)!=set(m['files'])|{'MANIFEST261.json'} or z.testzip() is not None: raise ValueError('MANIFEST')
+            for n in ns:
+                q=pathlib.PurePosixPath(n)
+                if q.is_absolute() or '..' in q.parts or q.as_posix()!=n or chr(92) in n or ':' in n or stat.S_ISLNK(z.getinfo(n).external_attr>>16) or z.getinfo(n).is_dir(): raise ValueError('PATH:'+n)
+            for n,v in m['files'].items():
+                if hashlib.sha256(z.read(n)).hexdigest()!=v: raise ValueError('HASH:'+n)
+            z.extractall(release)
+        subprocess.run([sys.executable,'-I','-B',str(release/'unpack2491.py'),str(release/'parent249.zip'),str(release/'parent')],check=True)
+        # Same original runtime trust function checks both manifests and every ancestor.
+        sys.path.insert(0,str(release))
+        import hosted261 as h
+        print('RELEASE_TRUST_PASS',h.check_release(),flush=True)
+        h.r.trusted(state)
+        for q in release.rglob('*'):
+            h.r.trusted(q)
+        print('ROOT_INSTALL_TRUST_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/release/hosted261.py --verify-release-only
+        sudo -n /usr/sbin/useradd --system --no-create-home --user-group --shell /usr/sbin/nologin hcraf261candidate
+    - name: Check host kernel containment prerequisites before ELF download
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - <<'PYCODE'
+        import os, pathlib, stat, sys
+        root=pathlib.Path('/sys/fs/cgroup')
+        if os.geteuid()!=0 or not (root/'cgroup.controllers').is_file() or os.statvfs(root).f_flag & os.ST_RDONLY:
+            raise ValueError('HOST_CGROUP_V2_RW_REQUIRED')
+        probe=root/('hcraf249-precheck-'+str(os.getpid()))
+        probe.mkdir(mode=0o755,exist_ok=False)
+        try:
+            if not (probe/'cgroup.kill').is_file() or not (probe/'cgroup.procs').is_file() or not (probe/'cgroup.events').is_file():
+                raise ValueError('HOST_CGROUP_INTERFACE_REQUIRED')
+            if (probe/'cgroup.procs').read_text().strip() or dict(x.split() for x in (probe/'cgroup.events').read_text().splitlines()).get('populated')!='0':
+                raise ValueError('HOST_CGROUP_NOT_EMPTY')
+            (probe/'cgroup.kill').write_text('1')
+        finally:
+            probe.rmdir()
+        print('CGROUP_V2_CREATE_KILL_REMOVE_PASS',flush=True)
+        PYCODE
+        sudo -n /usr/bin/unshare --net --ipc -- /usr/bin/true
+        command -v cc >/dev/null
+        echo 'HOST_KERNEL_PREREQUISITES_PASS'
+    - name: Install pinned Warmup sidecar and prior ABI receipt
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B - "$PWD/hcraf_stage1am_f3_p12r_hosted_warmup_v05463_sources.zip" <<'PYCODE'
+        import hashlib,io,json,os,stat,sys,zipfile
+        from pathlib import Path
+        base=Path('/hcraf-v261');dst=base/'sidecar263'
+        if os.geteuid()!=0 or base.lstat().st_uid!=0 or base.lstat().st_mode&0o022 or base.is_symlink():raise ValueError('TRUSTED_ROOT')
+        raw=Path(sys.argv[1]).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!='d87d9f15f4f80e114c7f5bba304360ed5203e331086e788e25967429dbb3c547':raise ValueError('SIDECAR_ARCHIVE_PIN')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+         m=json.loads(z.read('MANIFEST263.json'));names=z.namelist();expected={'audit263.py','campaign263.py','hosted263.py','probe252.py','diag263.py','official_abi262.zip'}
+         if m['execution_authorized'] is not False or len(names)!=len(set(names)) or set(names)!=expected|{'MANIFEST263.json'} or set(m['files'])!=expected or hashlib.sha256(z.read('MANIFEST263.json')).hexdigest()!='21c94b2fe096434d683ef7f3654a248a19d978d4a19d996265ca1a02a129afe7':raise ValueError('SIDECAR_MANIFEST')
+         for n in names:
+          if z.getinfo(n).is_dir() or stat.S_ISLNK(z.getinfo(n).external_attr>>16):raise ValueError('SIDECAR_TYPE')
+         for n,d in m['files'].items():
+          if hashlib.sha256(z.read(n)).hexdigest()!=d:raise ValueError('SIDECAR_HASH')
+         dst.mkdir(mode=0o755,exist_ok=False);z.extractall(dst)
+         for p in dst.iterdir():p.chmod(0o444)
+        PYCODE
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py --verify-release-only
+    - name: Check protected, new run-scoped Warmup decision before ELF download
+      shell: bash
+      env:
+        WARMUP_APPROVAL: ${{ secrets.HCRAF263_WARMUP_APPROVAL }}
+      run: |
+        set -euo pipefail
+        test -n "$WARMUP_APPROVAL"
+        printf '%s' "$WARMUP_APPROVAL" | sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py check-decision "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+    - name: Fetch official successful ABI run and artifact metadata
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ABI_RUN: '50261228345'
+        ABI_ARTIFACT: '17210879355'
+      run: |
+        set -euo pipefail
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ABI_RUN" > "$RUNNER_TEMP/abi_run251.json"
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ABI_ARTIFACT" > "$RUNNER_TEMP/abi_artifact251.json"
+        python3 - "$RUNNER_TEMP/abi_run251.json" "$RUNNER_TEMP/abi_artifact251.json" "$ABI_RUN" "$ABI_ARTIFACT" <<'PYCODE'
+        import sys,json
+        r=json.load(open(sys.argv[1]));a=json.load(open(sys.argv[2]));run=int(sys.argv[3]);art=int(sys.argv[4])
+        if r['id']!=run or r['conclusion']!='success' or r['status']!='completed' or r['run_attempt']!=1 or a['id']!=art or a['workflow_run']['id']!=run or a['expired'] or a['size_in_bytes']>8*1024*1024:raise ValueError('PRIOR_ABI_METADATA')
+        PYCODE
+    - name: Retrieve exact ELF from successful Run 50120102615 without rebuilding
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        curl --fail --silent --show-error --location --retry 2 --max-time 1200 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/parhamarjomand-hub/hcraf-ndnsim/actions/artifacts/17153336762/zip' -o "$RUNNER_TEMP/v259_elf.zip"
+        echo 'a7dbd864049edb1350abb9321134cb0ecf20ce6817f5e5c948f8dd987a583018  '"$RUNNER_TEMP/v259_elf.zip" | sha256sum -c -
+        sudo -n mv "$RUNNER_TEMP/v259_elf.zip" /hcraf-v261/state/v259_elf.zip
+        sudo -n chown root:root /hcraf-v261/state/v259_elf.zip
+        sudo -n chmod 0444 /hcraf-v261/state/v259_elf.zip
+    - name: Stage pinned libraries in historical container, never launch Candidate there
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n docker run --rm \
+          -v /hcraf-v261/state:/work \
+          -v /hcraf-v261/release:/src:ro \
+          -v /hcraf-v261/release/stage261.sh:/stage261.sh:ro \
+          ubuntu:20.04 /bin/bash /stage261.sh
+    - name: Validate prior ABI, host fixtures, new VM ABI and begin exact 30-row campaign
+      shell: bash
+      env:
+        WARMUP_APPROVAL: ${{ secrets.HCRAF263_WARMUP_APPROVAL }}
+        ABI_RUN: '50261228345'
+        ABI_ARTIFACT: '17210879355'
+      run: |
+        set -euo pipefail
+        test -n "$WARMUP_APPROVAL"
+        printf '%s' "$WARMUP_APPROVAL" | sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py begin "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --abi-zip /hcraf-v261/sidecar263/official_abi262.zip --run-meta "$RUNNER_TEMP/abi_run251.json" --artifact-meta "$RUNNER_TEMP/abi_artifact251.json" --abi-run "$ABI_RUN" --abi-artifact "$ABI_ARTIFACT"
+    - name: Export campaign intent
+      shell: bash
+      run: |
+        set -euo pipefail
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 0 > "$RUNNER_TEMP/checkpoint263-00.zip")
+    - name: Publish immutable checkpoint 00
+      id: upload00
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-00
+        path: ${{ runner.temp }}/checkpoint263-00.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 00 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload00.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload00.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-00.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=0 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=0; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 0 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 01, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 1
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 1 > "$RUNNER_TEMP/checkpoint263-01.zip")
+    - name: Publish immutable checkpoint 01
+      id: upload01
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-01
+        path: ${{ runner.temp }}/checkpoint263-01.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 01 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload01.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload01.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-01.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=1 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=1; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 1 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 02, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 2
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 2 > "$RUNNER_TEMP/checkpoint263-02.zip")
+    - name: Publish immutable checkpoint 02
+      id: upload02
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-02
+        path: ${{ runner.temp }}/checkpoint263-02.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 02 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload02.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload02.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-02.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=2 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=2; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 2 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 03, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 3
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 3 > "$RUNNER_TEMP/checkpoint263-03.zip")
+    - name: Publish immutable checkpoint 03
+      id: upload03
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-03
+        path: ${{ runner.temp }}/checkpoint263-03.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 03 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload03.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload03.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-03.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=3 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=3; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 3 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 04, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 4
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 4 > "$RUNNER_TEMP/checkpoint263-04.zip")
+    - name: Publish immutable checkpoint 04
+      id: upload04
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-04
+        path: ${{ runner.temp }}/checkpoint263-04.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 04 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload04.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload04.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-04.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=4 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=4; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 4 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 05, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 5
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 5 > "$RUNNER_TEMP/checkpoint263-05.zip")
+    - name: Publish immutable checkpoint 05
+      id: upload05
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-05
+        path: ${{ runner.temp }}/checkpoint263-05.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 05 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload05.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload05.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-05.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=5 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=5; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 5 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 06, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 6
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 6 > "$RUNNER_TEMP/checkpoint263-06.zip")
+    - name: Publish immutable checkpoint 06
+      id: upload06
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-06
+        path: ${{ runner.temp }}/checkpoint263-06.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 06 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload06.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload06.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-06.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=6 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=6; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 6 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 07, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 7
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 7 > "$RUNNER_TEMP/checkpoint263-07.zip")
+    - name: Publish immutable checkpoint 07
+      id: upload07
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-07
+        path: ${{ runner.temp }}/checkpoint263-07.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 07 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload07.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload07.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-07.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=7 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=7; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 7 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 08, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 8
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 8 > "$RUNNER_TEMP/checkpoint263-08.zip")
+    - name: Publish immutable checkpoint 08
+      id: upload08
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-08
+        path: ${{ runner.temp }}/checkpoint263-08.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 08 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload08.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload08.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-08.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=8 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=8; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 8 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 09, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 9
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 9 > "$RUNNER_TEMP/checkpoint263-09.zip")
+    - name: Publish immutable checkpoint 09
+      id: upload09
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-09
+        path: ${{ runner.temp }}/checkpoint263-09.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 09 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload09.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload09.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-09.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=9 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=9; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 9 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 10, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 10
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 10 > "$RUNNER_TEMP/checkpoint263-10.zip")
+    - name: Publish immutable checkpoint 10
+      id: upload10
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-10
+        path: ${{ runner.temp }}/checkpoint263-10.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 10 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload10.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload10.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-10.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=10 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=10; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 10 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 11, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 11
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 11 > "$RUNNER_TEMP/checkpoint263-11.zip")
+    - name: Publish immutable checkpoint 11
+      id: upload11
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-11
+        path: ${{ runner.temp }}/checkpoint263-11.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 11 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload11.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload11.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-11.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=11 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=11; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 11 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 12, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 12
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 12 > "$RUNNER_TEMP/checkpoint263-12.zip")
+    - name: Publish immutable checkpoint 12
+      id: upload12
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-12
+        path: ${{ runner.temp }}/checkpoint263-12.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 12 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload12.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload12.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-12.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=12 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=12; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 12 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 13, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 13
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 13 > "$RUNNER_TEMP/checkpoint263-13.zip")
+    - name: Publish immutable checkpoint 13
+      id: upload13
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-13
+        path: ${{ runner.temp }}/checkpoint263-13.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 13 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload13.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload13.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-13.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=13 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=13; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 13 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 14, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 14
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 14 > "$RUNNER_TEMP/checkpoint263-14.zip")
+    - name: Publish immutable checkpoint 14
+      id: upload14
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-14
+        path: ${{ runner.temp }}/checkpoint263-14.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 14 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload14.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload14.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-14.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=14 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=14; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 14 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 15, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 15
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 15 > "$RUNNER_TEMP/checkpoint263-15.zip")
+    - name: Publish immutable checkpoint 15
+      id: upload15
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-15
+        path: ${{ runner.temp }}/checkpoint263-15.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 15 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload15.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload15.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-15.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=15 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=15; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 15 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 16, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 16
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 16 > "$RUNNER_TEMP/checkpoint263-16.zip")
+    - name: Publish immutable checkpoint 16
+      id: upload16
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-16
+        path: ${{ runner.temp }}/checkpoint263-16.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 16 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload16.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload16.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-16.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=16 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=16; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 16 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 17, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 17
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 17 > "$RUNNER_TEMP/checkpoint263-17.zip")
+    - name: Publish immutable checkpoint 17
+      id: upload17
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-17
+        path: ${{ runner.temp }}/checkpoint263-17.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 17 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload17.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload17.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-17.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=17 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=17; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 17 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 18, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 18
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 18 > "$RUNNER_TEMP/checkpoint263-18.zip")
+    - name: Publish immutable checkpoint 18
+      id: upload18
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-18
+        path: ${{ runner.temp }}/checkpoint263-18.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 18 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload18.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload18.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-18.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=18 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=18; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 18 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 19, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 19
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 19 > "$RUNNER_TEMP/checkpoint263-19.zip")
+    - name: Publish immutable checkpoint 19
+      id: upload19
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-19
+        path: ${{ runner.temp }}/checkpoint263-19.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 19 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload19.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload19.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-19.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=19 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=19; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 19 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 20, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 20
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 20 > "$RUNNER_TEMP/checkpoint263-20.zip")
+    - name: Publish immutable checkpoint 20
+      id: upload20
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-20
+        path: ${{ runner.temp }}/checkpoint263-20.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 20 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload20.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload20.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-20.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=20 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=20; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 20 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 21, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 21
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 21 > "$RUNNER_TEMP/checkpoint263-21.zip")
+    - name: Publish immutable checkpoint 21
+      id: upload21
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-21
+        path: ${{ runner.temp }}/checkpoint263-21.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 21 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload21.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload21.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-21.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=21 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=21; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 21 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 22, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 22
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 22 > "$RUNNER_TEMP/checkpoint263-22.zip")
+    - name: Publish immutable checkpoint 22
+      id: upload22
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-22
+        path: ${{ runner.temp }}/checkpoint263-22.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 22 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload22.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload22.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-22.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=22 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=22; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 22 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 23, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 23
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 23 > "$RUNNER_TEMP/checkpoint263-23.zip")
+    - name: Publish immutable checkpoint 23
+      id: upload23
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-23
+        path: ${{ runner.temp }}/checkpoint263-23.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 23 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload23.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload23.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-23.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=23 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=23; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 23 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 24, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 24
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 24 > "$RUNNER_TEMP/checkpoint263-24.zip")
+    - name: Publish immutable checkpoint 24
+      id: upload24
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-24
+        path: ${{ runner.temp }}/checkpoint263-24.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 24 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload24.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload24.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-24.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=24 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=24; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 24 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 25, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 25
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 25 > "$RUNNER_TEMP/checkpoint263-25.zip")
+    - name: Publish immutable checkpoint 25
+      id: upload25
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-25
+        path: ${{ runner.temp }}/checkpoint263-25.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 25 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload25.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload25.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-25.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=25 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=25; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 25 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 26, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 26
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 26 > "$RUNNER_TEMP/checkpoint263-26.zip")
+    - name: Publish immutable checkpoint 26
+      id: upload26
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-26
+        path: ${{ runner.temp }}/checkpoint263-26.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 26 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload26.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload26.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-26.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=26 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=26; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 26 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 27, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 27
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 27 > "$RUNNER_TEMP/checkpoint263-27.zip")
+    - name: Publish immutable checkpoint 27
+      id: upload27
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-27
+        path: ${{ runner.temp }}/checkpoint263-27.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 27 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload27.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload27.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-27.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=27 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=27; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 27 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 28, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 28
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 28 > "$RUNNER_TEMP/checkpoint263-28.zip")
+    - name: Publish immutable checkpoint 28
+      id: upload28
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-28
+        path: ${{ runner.temp }}/checkpoint263-28.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 28 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload28.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload28.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-28.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=28 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=28; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 28 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 29, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 29
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 29 > "$RUNNER_TEMP/checkpoint263-29.zip")
+    - name: Publish immutable checkpoint 29
+      id: upload29
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-29
+        path: ${{ runner.temp }}/checkpoint263-29.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 29 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload29.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload29.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-29.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=29 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=29; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 29 --digest "$ART_DIGEST" < "$meta"
+    - name: Execute only frozen row 30, then export capture
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py row "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 30
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 30 > "$RUNNER_TEMP/checkpoint263-30.zip")
+    - name: Publish immutable checkpoint 30
+      id: upload30
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-30
+        path: ${{ runner.temp }}/checkpoint263-30.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 30 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload30.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload30.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-30.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=30 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=30; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 30 --digest "$ART_DIGEST" < "$meta"
+    - name: Finalize and audit 30-row campaign
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py finish "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
+        (set -o noclobber; sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py export "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 31 > "$RUNNER_TEMP/checkpoint263-31.zip")
+    - name: Publish immutable checkpoint 31
+      id: upload31
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-v263-${{ github.run_id }}-31
+        path: ${{ runner.temp }}/checkpoint263-31.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 90
+        overwrite: false
+    - name: Confirm checkpoint 31 before next row
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ART_ID: ${{ steps.upload31.outputs['artifact-id'] }}
+        ART_DIGEST: ${{ steps.upload31.outputs['artifact-digest'] }}
+      run: |
+        set -euo pipefail
+        [[ "$ART_ID" =~ ^[1-9][0-9]*$ && "$ART_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+        # Retry ONLY the read-only GET. Never retry ack, upload, or a simulation row.
+        meta=$(mktemp "$RUNNER_TEMP/checkpoint263-31.XXXXXX")
+        trap 'rm -f -- "$meta"' EXIT
+        deadline=$((SECONDS + 90))
+        ready=0
+        delays=(1 2 4 8 12 16 20)
+        for attempt in 1 2 3 4 5 6 7 8; do
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          limit=$((remaining < 15 ? remaining : 15))
+          if timeout --kill-after=2s "${limit}s" gh api --method GET "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" > "$meta"; then
+            ready=1
+            break
+          fi
+          echo "CHECKPOINT_METADATA_GET_FAILED seq=31 artifact=$ART_ID attempt=$attempt" >&2
+          (( attempt < 8 )) || break
+          remaining=$((deadline - SECONDS))
+          (( remaining > 0 )) || break
+          delay=${delays[attempt-1]}
+          (( delay < remaining )) || break
+          sleep "$delay"
+        done
+        if (( ready != 1 )); then
+          echo 'CHECKPOINT_METADATA_UNAVAILABLE seq=31; campaign stopped; no row retry' >&2
+          exit 1
+        fi
+        # Successful HTTP response must also be valid JSON and bind the exact uploaded id.
+        /usr/bin/python3 -I -B -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); b=p.read_bytes(); assert 0<len(b)<=128*1024,"CHECKPOINT_METADATA_SIZE"; d=json.loads(b); assert type(d.get("id")) is int and d["id"]==int(sys.argv[2]),"CHECKPOINT_ARTIFACT_ID"' "$meta" "$ART_ID"
+        sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/hosted263.py ack "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" --seq 31 --digest "$ART_DIGEST" < "$meta"
+    - name: Export final status and failure diagnostics; never retry failed or unknown rows
+      shell: bash
+      if: always()
+      env:
+        JOB_STATUS: ${{ job.status }}
+      run: |
+        set -euo pipefail
+        mkdir -p status263
+        printf '%s\n' "$JOB_STATUS" > status263/job_status.txt
+        for f in /hcraf-v261/state/control263/FAILED.json /hcraf-v261/state/control263/ack31.json; do
+         if sudo -n test -f "$f"; then sudo -n cat "$f" > "status263/$(basename "$f")"; fi
+        done
+        printf '%s\n' '{"scientific_acceptance":false,"engineering_execution_authorized":false,"F3_ready":false,"GO_FREEZE":false,"no_retry":true}' > status263/LOCKS.json
+        if sudo -n test -f /hcraf-v261/state/diagnostic263/FIXTURE263.json; then
+          sudo -n cat /hcraf-v261/state/diagnostic263/FIXTURE263.json > status263/FIXTURE263.json
+        fi
+        if [ "$JOB_STATUS" != success ] && sudo -n test -f /hcraf-v261/sidecar263/diag263.py; then
+          sudo -n /usr/bin/python3 -I -B /hcraf-v261/sidecar263/diag263.py failure-export > status263/diagnostic263.zip
+        fi
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-v263-${{ github.run_id }}-status
+        path: status263/
+        if-no-files-found: error
+        retention-days: 90
