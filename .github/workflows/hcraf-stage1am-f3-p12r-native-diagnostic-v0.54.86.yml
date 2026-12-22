@@ -1,0 +1,135 @@
+name: HCRAF F3 P12R Native Diagnostic v0.54.86 (NO DATASET)
+'on':
+  workflow_dispatch:
+    inputs:
+      confirm_diagnostic_only:
+        description: Approve four isolated checks; collect safe contained outcomes; max 90 min; no study or retry
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v05327-engineering-block1
+  cancel-in-progress: false
+jobs:
+  native_diagnostic:
+    if: ${{ github.repository == 'parhamarjomand-hub/hcraf-ndnsim' && github.ref == 'refs/heads/main' && github.run_attempt
+      == 1 && inputs.confirm_diagnostic_only == true }}
+    runs-on: ubuntu-24.04
+    environment: hcraf-v251-warmup
+    timeout-minutes: 90
+    env:
+      DIAGNOSTIC_ONLY: ${{ inputs.confirm_diagnostic_only }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify sealed source, archive pins and deferred restore member
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo '035b3c7b0ac2f21dff62ce12db9e8ce09f02c0906d769f9b83988ddff2b6f9d3  hcraf_stage1am_f3_p12r_native_diagnostic_v05486_sources.zip' | sha256sum -c -
+        python3 -B - <<'PYCODE'
+        import pathlib,zipfile,hashlib,json,stat
+        p=pathlib.Path('v282_source')
+        with zipfile.ZipFile('hcraf_stage1am_f3_p12r_native_diagnostic_v05486_sources.zip') as z:
+         m=json.loads(z.read('MANIFEST278.json')); names=z.namelist()
+         assert len(names)==len(set(names)) and set(names)==set(m['files'])|{'MANIFEST278.json'} and m['execution_authorized'] is False
+         assert m['study_execution_authorized'] is False and m['diagnostic_dispatch_available'] is True and z.testzip() is None
+         for n,d in m['files'].items():
+          q=pathlib.PurePosixPath(n)
+          assert str(q)==n and not q.is_absolute() and '..' not in q.parts and chr(92) not in n and not stat.S_ISLNK(z.getinfo(n).external_attr>>16) and hashlib.sha256(z.read(n)).hexdigest()==d
+         p.mkdir(exist_ok=False); z.extractall(p)
+        PYCODE
+        python3 -B v282_source/preflight282.py
+    - name: Check 13 historical artifacts before compilation
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -B v282_source/preflight_artifacts281.py > artifact_availability282.json
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Install one-shot root-owned diagnostic release
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' "$GITHUB_WORKSPACE/v282_source/diagnostic282.py" install-host
+    - name: Verify dedicated host isolation before cost-intensive build
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/sbin/useradd --system --no-create-home --user-group --shell /usr/sbin/nologin hcraf282diagnostic
+        sudo -n /usr/bin/test -f /sys/fs/cgroup/cgroup.controllers
+        sudo -n /usr/bin/unshare --net --ipc -- /usr/bin/true
+        sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' /hcraf-v282/release/diagnostic282.py host-probe
+    - name: Verified source-only historical restore and one native fixture build
+      shell: bash
+      run: |
+        set -euo pipefail
+        left=$(sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' /hcraf-v282/release/diagnostic282.py remaining 2100)
+        build_seconds=$((left-1920))
+        test "$build_seconds" -gt 0
+        name="hcraf-v282-build-$GITHUB_RUN_ID"
+        trap 'sudo -n docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+        timeout --kill-after=10s "$build_seconds" sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY,P12R_DEV_SOURCE_SHA256,P12T_SOURCE_SHA256,P12U_SOURCE_SHA256,P12V_SOURCE_SHA256,P12S_SOURCE_SHA256,P12R_SOURCE_SHA256,V05231_SOURCE_SHA256,V05225_SOURCE_SHA256,V0526_SOURCE_SHA256,V05216_SOURCE_SHA256,V05218_SOURCE_SHA256,V05219_SOURCE_SHA256,V05220_SOURCE_SHA256,V05221_SOURCE_SHA256,V05222_SOURCE_SHA256,P12R66_SOURCE_SHA256,P12R66_PREREG_SHA256,P12R66_PREREG,P12R66_FAILED_ZIP,P12R66_FAILED_SHA,PYTHONDONTWRITEBYTECODE,V80_SOURCE_SHA,V81_SOURCE_SHA,V82_SOURCE_SHA,V83_SOURCE_SHA,V84_SOURCE_SHA,V86_SOURCE_SHA,GH_TOKEN docker run --name "$name" --rm \
+          -v "$GITHUB_WORKSPACE:/repo" -v /hcraf-v282/state:/work282 -v /hcraf-v282/release:/release282:ro \
+          -w /repo -e P12R_DEV_SOURCE_SHA256 -e P12T_SOURCE_SHA256 -e P12U_SOURCE_SHA256 -e P12V_SOURCE_SHA256 -e P12S_SOURCE_SHA256 -e P12R_SOURCE_SHA256 -e V05231_SOURCE_SHA256 -e V05225_SOURCE_SHA256 -e V0526_SOURCE_SHA256 -e V05216_SOURCE_SHA256 -e V05218_SOURCE_SHA256 -e V05219_SOURCE_SHA256 -e V05220_SOURCE_SHA256 -e V05221_SOURCE_SHA256 -e V05222_SOURCE_SHA256 -e P12R66_SOURCE_SHA256 -e P12R66_PREREG_SHA256 -e P12R66_PREREG -e P12R66_FAILED_ZIP -e P12R66_FAILED_SHA -e PYTHONDONTWRITEBYTECODE -e V80_SOURCE_SHA -e V81_SOURCE_SHA -e V82_SOURCE_SHA -e V83_SOURCE_SHA -e V84_SOURCE_SHA -e V86_SOURCE_SHA -e GH_TOKEN -e GITHUB_ACTIONS -e GITHUB_REPOSITORY -e GITHUB_REF -e GITHUB_EVENT_NAME -e GITHUB_RUN_ATTEMPT -e GITHUB_RUN_ID -e GITHUB_SHA -e GITHUB_WORKFLOW_REF -e GITHUB_WORKFLOW_SHA -e DIAGNOSTIC_ONLY -e GITHUB_WORKSPACE=/repo ubuntu:20.04 /bin/bash /release282/build282.sh
+      env:
+        P12R_DEV_SOURCE_SHA256: d90d0766984ee1d9d2599b69655605c0cf08d16d3369d08ca7c729c58e8bed10
+        P12T_SOURCE_SHA256: 08b76621c5cb371fe04955d42b27f1a682f883f058ec06f050c60c42724fafa1
+        P12U_SOURCE_SHA256: 469afe7567e375db8d07d16802ddde6dbf68bfd1aadd15c4f7d6ddd3761b401d
+        P12V_SOURCE_SHA256: 871bcf33b5d3ed4745ccffc0b2529900b3e0987fffdde170656544d29174cf64
+        P12S_SOURCE_SHA256: 587d792d7e7e7f1837da8df0490b6fba5a0394248917ae2f0b570bb925b594e0
+        P12R_SOURCE_SHA256: dbb12863ca83c26b687b243211aaf698986b8d6f2f7b8656cffb06278751ae30
+        V05231_SOURCE_SHA256: f45e1e1b9dfa276568e9c3b6989dfec6496e8fc7e3d86e1b30d53963b549a265
+        V05225_SOURCE_SHA256: 13ff992e6be059e0ba8f92bb1cf97f76d5c3ed78fe259cfe43b78f47c01ce287
+        V0526_SOURCE_SHA256: bc18ad86a07036250b3ec488df90e7d1936706b56185fac0a942d4ca6bc08d63
+        V05216_SOURCE_SHA256: 33b4c9d18d1f0f3cef581ce4e2b8e983295eb678d67a3939a8b4faa786fcc0b5
+        V05218_SOURCE_SHA256: e4cf3e0b0784763746c3a690a9f716f70ecb27a5a88d9ac2a31fb798fa3992fb
+        V05219_SOURCE_SHA256: 72e46581c8124e83372fb84f5bf014637d44d1c61f990cb8d0582f04de14b96f
+        V05220_SOURCE_SHA256: 000f5d89c0490c46afdc5e4d741dcf85935e193f013dd37a4ed33299b7403082
+        V05221_SOURCE_SHA256: 21f0ac48cb825a97b8deb8bc8b2377483a1140fe9ffa2e0aaa32872e26451df2
+        V05222_SOURCE_SHA256: 351a57feec078bcadf9ba207087bb9774bee0c829aac38bacc5801ae810daddf
+        P12R66_SOURCE_SHA256: b242ab5941e4373105ac9c00c77a5f5d9dcf3caa4ed17f8c97d8bb4b5566cd20
+        P12R66_PREREG_SHA256: c747798391c9324867b94809c9a7e095eda081dc1bee9523be40896b3521a78a
+        P12R66_PREREG: p12r66_auth/prereg.zip
+        P12R66_FAILED_ZIP: p12r66_auth/failed.zip
+        P12R66_FAILED_SHA: 8abd79d7123d9789b8d29af5ddecf29dfe3fb0ec54f44d71d94a710c845e3cf0
+        PYTHONDONTWRITEBYTECODE: '1'
+        V80_SOURCE_SHA: 5034e219e19c0e936aad70015d67ee5fcb13664bf08ee63728cf2c7229dfbd4a
+        V81_SOURCE_SHA: ccd28e36049321aa672ca3fb79dbe49d5781b218c252a71358c665991fa9dc85
+        V82_SOURCE_SHA: 10fca0e964f2b1f9748f5021942fc86580af1294204f1527a202802b44ef8f50
+        V83_SOURCE_SHA: 5bd1e2f725f4a51333e0d2a61c9dc2369f43c9081f6b62e135ab7ddffe174cab
+        V84_SOURCE_SHA: bf5b428de8590de25c8665008108e72893132806aa5a9015068d32cb59884ad4
+        V86_SOURCE_SHA: 31ddf15165580252ad130b6baabb8f1a1b4ca5877d3cfa70844007a285dd41ec
+        GH_TOKEN: ${{ github.token }}
+    - name: Verify locked entry and collect four safely isolated fixture outcomes once
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' /hcraf-v282/release/diagnostic282.py run-suite
+    - name: Preserve bounded raw evidence and partial diagnostics
+      shell: bash
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/diagnostic282.zip"
+        if sudo -n test -f /hcraf-v282/release/export282.py; then
+          (set -o noclobber; sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' /hcraf-v282/release/export282.py "$GITHUB_WORKSPACE" > "$out")
+        else
+          OUT="$out" python3 -B - <<'PYCODE'
+        import os,json,zipfile
+        with zipfile.ZipFile(os.environ['OUT'],'x') as z:
+         z.writestr('SCOPE282.json',json.dumps({'run_id':os.environ['GITHUB_RUN_ID'],'status':'STOPPED_BEFORE_HOST_ADMISSION','dataset_generated':False,'G3_accepted':False,'study_rows':0}))
+        PYCODE
+        fi
+      if: always()
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-v05486-native-diagnostic-${{ github.run_id }}
+        path: ${{ runner.temp }}/diagnostic282.zip
+        if-no-files-found: error
+        retention-days: 90
