@@ -1,0 +1,191 @@
+name: HCRAF Engineering7 Native compile v0.55.12 (NO SIMULATION)
+'on':
+  workflow_dispatch:
+    inputs:
+      confirm_build_only:
+        description: One protected Native compile only; max 90 minutes; no simulator, no dataset, no retry
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hcraf-v05327-engineering-block1
+  cancel-in-progress: false
+jobs:
+  native_diagnostic:
+    if: ${{ github.repository == 'parhamarjomand-hub/hcraf-ndnsim' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.confirm_build_only == true }}
+    runs-on: ubuntu-24.04
+    environment: hcraf-v251-warmup
+    timeout-minutes: 90
+    env:
+      DIAGNOSTIC_ONLY: ${{ inputs.confirm_build_only }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Derive exact source-only compile candidate and verify locked release
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo '60119ac67b71c7414fc0f608e51d2f6059ab1651492816341b47de291375b0ca  hcraf-v05498/prepare298.py' | sha256sum -c -
+        python3 -B hcraf-v05498/prepare298.py
+        echo 'bbd4823b5d7b38fcddaefdf8e23f6b1dba8b7df30225a6e2ddca7d8e074da4dd  hcraf-v05500/extend300.py' | sha256sum -c -
+        python3 -B hcraf-v05500/extend300.py
+        echo 'f0613e15ea867f26a7f3bf230b2d6814943e42d4958cb74c393b7c919683c200  hcraf-v05501/fix301.py' | sha256sum -c -
+        python3 -B hcraf-v05501/fix301.py
+        echo 'a26b5538fceec20162ef3db703c130988d6a028ed2fbb04357c516bb123ead6a  hcraf-v05502/fix302.py' | sha256sum -c -
+        python3 -B hcraf-v05502/fix302.py
+        echo '2fdecc57130bf831888941f3d03cafce0a815c62ac0e9c2aebce0e8aaa13b8a5  hcraf-v05503/fix303.py' | sha256sum -c -
+        python3 -B hcraf-v05503/fix303.py
+        python3 -B - <<'PY314'
+        import pathlib,hashlib,json
+        r=pathlib.Path('v282_source')
+        def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+        def need(x,msg):
+            if not x:raise ValueError(msg)
+        m=r/'MANIFEST278.json'
+        need(sha(m)=='9cc5b308b410414159597c8a7cf94d1086423b537fc615786dfb41ba93bdaf20','EXACT PREVIOUS RELEASE')
+        obj=json.loads(m.read_bytes())
+        need(obj['version']=='0.55.03' and all(obj[k] is False for k in ('execution_authorized','native_execution_verified','study_execution_authorized')),'LOCKS')
+        need({str(p.relative_to(r)):sha(p) for p in r.rglob('*') if p.is_file() and p!=m and '__pycache__' not in p.parts}==obj['files'],'PREVIOUS RELEASE MEMBERS')
+        p=r/'build282.sh'
+        need(sha(p)=='3fd969f1bc691ddc48a0745293a8022b19baf9b99986dbc9ad35b8bfb5d92c21','BUILD SCRIPT PIN')
+        s=p.read_text()
+        a=s.index('# A single final WAF invocation;')
+        need(s[a:].endswith('stage-pool episode_sources/ns-3 v282_result/INPUTS282.json v282_result/native_build.exit0\n'),'BUILD TAIL PIN')
+        new_tail="""# Compile only: check old source inventory, then apply exactly four source changes.
+        python3 -B /release282/diagnostic282.py verify-sources episode_sources/ns-3 v282_result/INPUTS282.json
+        python3 -B /release282/overlay314.py install episode_sources/ns-3 "$PWD" v282_result/OVERLAY314.json
+        (cd episode_sources/ns-3 && python3 ./waf -v -j 2) > v282_result/native_build.log 2>&1 || { grep -nE 'error:|fatal error:|undefined reference|Build failed' v282_result/native_build.log | tail -80 || true; exit 1; }
+        python3 -B /release282/derive284.py check-targets episode_sources/ns-3
+        python3 -B /release282/overlay314.py verify episode_sources/ns-3 v282_result/OVERLAY314.json v282_result/COMPILE314.json
+        printf '%s\\n' WAF_BUILD_RETURNED_ZERO > v282_result/native_build.exit0
+        )
+        """
+        p.write_text(s[:a]+new_tail)
+        p=r/'diagnostic282.py'
+        need(sha(p)=='635dd02f3cb4d70228e082998596f3749f2f5219046971b93f0a91e4fbf45d2f','HOST DIAGNOSTIC PIN')
+        s=p.read_text().replace('consolidated_provider_security_rng_readiness300','engineering7_compile_only_314')
+        old="'verify-sources','stage-pool','run-suite'"
+        need(s.count(old)==1,'CLI PIN')
+        s=s.replace(old,"'verify-sources'")
+        p.write_text(s)
+        (r/'WORKFLOW_REF282.txt').write_text('parhamarjomand-hub/hcraf-ndnsim/.github/workflows/hcraf-stage1am-f3-p12r-native-diagnostic-v0.55.12.yml@refs/heads/main\n')
+        files={'overlay314.py': '"""Compile-only overlay. No data or simulator launch; derive argument table from\na previously public, SHA-pinned Engineering7 plan already in the repository."""\nimport hashlib,json,pathlib,subprocess,sys,tempfile\nfrom common278 import need,sha,canon,load,write,digest\nfrom gap291.rng_inventory291 import inventory\nBASE=\'4b4e0cb09f253c05ec86b8e4a0aba5fdeed25bb7d7feab2e8aa2b13bb3afc8ef\'\nCANDIDATE=\'a6d207d4e2e15cd074a4b1e967c712def21013f5a6f9e93ffa3784902ca3503f\'\nPLAN=\'8353911f8d35f878af20525f3aa5732966ab308187638040cef3f3271e710e96\'\nARGV_HASH=\'94d2889803c13c4fd14ec2a0ecfb1f416dca71515de7154b970f142c9532ab8e\'\nROOT=pathlib.Path(__file__).parent\nSOURCE=\'scratch/hcraf-runtime121.cc\'\nHEADERS=(\'hcraf-engineering313.hpp\',\'hcraf-engineering-terminal313.hpp\',\'hcraf-engineering-argv313.hpp\')\ndef argument_header(plan_bytes):\n    need(sha(plan_bytes)==PLAN,\'ENGINEERING PLAN PIN\')\n    plan=json.loads(plan_bytes)\n    need(len(plan)==7 and {x[\'regime\'] for x in plan}=={f\'C{i}\' for i in range(7)},\'SEVEN ROWS\')\n    rows=[]\n    order=[\'arm\',\'backgroundFile\',\'delay\',\'errorStream\',\'loss\',\'output\',\'rate\',\'run\',\'schedule\',\'site\',\'streamBase\',\'target\',\'topology\',\'trafficStream\']\n    for c in plan:\n        need(c[\'execution_authorized\'] is False and c[\'split\']==\'engineering_not_train\' and c[\'duration_ns\']==20000000000,\'ENGINEERING SCOPE\')\n        a=dict(arm=c[\'regime\'],backgroundFile=\'inputs/\'+c[\'background_file\'],delay=c[\'extra_propagation_ms\'],errorStream=c[\'error_stream\'],loss=c[\'error_ppm\'],output=\'evidence/engineering/\'+c[\'case_id\'],rate=c[\'background_bps\'],run=c[\'rng_run\'],schedule=\'inputs/\'+c[\'schedule_file\'],site=c[\'site\'],streamBase=c[\'future_stream\'],target=c[\'target_slot\'],topology=c[\'topology\'],trafficStream=c[\'traffic_stream\'])\n        rows.append([\'--\'+k+\'=\'+str(a[k]) for k in order])\n    s=[\'#pragma once\',\'#include <string>\',\'namespace hcraf313 {\',\'// Exact row recognition only; no authorization.\',\'inline unsigned engineeringRow(int argc,char** argv){\',\' static const char* const rows[7][14]={\']\n    for r in rows:s.append(\'  {\'+\', \'.join(json.dumps(a) for a in r)+\'},\')\n    s.extend([\' };\',\' if(argc!=15||!argv||!argv[0])return 0;\',\' for(int i=1;i<argc;++i)if(!argv[i])return 0;\',\' for(unsigned i=0;i<7;++i){bool same=true;for(unsigned j=0;j<14;++j)if(std::string(argv[j+1])!=rows[i][j]){same=false;break;}if(same)return i+1;}\',\' return 0;\',\'}\',\'}\'])\n    b=(\'\\n\'.join(s)+\'\\n\').encode();need(sha(b)==ARGV_HASH,\'EXACT GENERATED ARGV HEADER\');return b\ndef public_plan(repo):\n    # Reuse only source archives already published and pinned by the\n    # historical checkout verification. No private inputs are uploaded.\n    import zipfile\n    pins=load(ROOT/\'REPO_PINS283.json\')\n    names=sorted(pins,key=lambda x:(\'v05360\' not in x,\'v05386\' not in x,x))\n    for name in names:\n        path=repo/name\n        if not path.is_file() or path.is_symlink():continue\n        with zipfile.ZipFile(path) as z:\n            for info in z.infolist():\n                if pathlib.PurePosixPath(info.filename).name!=\'ENGINEERING7_PLAN155.json\' or info.file_size>100000:continue\n                b=z.read(info)\n                if sha(b)==PLAN:\n                    need(digest(path)==pins[name],\'PLAN ARCHIVE PIN\')\n                    return b\n    raise ValueError(\'PINNED ENGINEERING PLAN NOT PRESENT IN PUBLIC REPO SOURCE CHAIN\')\ndef install(tree,repo,receipt):\n    need(digest(tree/SOURCE)==BASE,\'BASE SOURCE SHA\')\n    actual=inventory(tree)[\'source_files\']\n    need(all(\'scratch/\'+x not in actual and not (tree/\'scratch\'/x).exists() for x in HEADERS),\'OVERLAY COLLISION\')\n    with tempfile.TemporaryDirectory() as d:\n        d=pathlib.Path(d);(d/\'scratch\').mkdir()\n        # This source-only generator reconstructs the exact prior offline candidate.\n        subprocess.run([sys.executable,\'-B\',str(ROOT/\'prepare_candidate314.py\'),str(tree/SOURCE),str(d)],check=True)\n        src=(d/SOURCE).read_bytes();need(sha(src)==CANDIDATE,\'EXACT ACTIVE CANDIDATE\')\n    overlays={SOURCE:src,\'scratch/\'+HEADERS[0]:(ROOT/HEADERS[0]).read_bytes(),\'scratch/\'+HEADERS[1]:(ROOT/HEADERS[1]).read_bytes(),\'scratch/\'+HEADERS[2]:argument_header(public_plan(repo))}\n    need(b\'engineeringAdmissionReviewOnly() noexcept { return false; }\' in overlays[\'scratch/\'+HEADERS[0]],\'ACTIVE ADMISSION LOCK\')\n    for n,b in overlays.items():(tree/n).write_bytes(b)\n    expected=dict(actual,**{n:sha(b) for n,b in overlays.items()})\n    need(inventory(tree)[\'source_files\']==expected,\'EXACT OVERLAY SOURCE INVENTORY\')\n    write(receipt,{\'source_count\':len(expected),\'source_sha256\':sha(canon(expected)),\'changed_files\':{n:sha(b) for n,b in overlays.items()},\'native_execution_authorized\':False,\'G3_accepted\':False,\'F3_ready\':False,\'official_dataset_rows\':0})\ndef verify(tree,receipt,out):\n    r=load(receipt);actual=inventory(tree)[\'source_files\']\n    need(len(actual)==r[\'source_count\'] and sha(canon(actual))==r[\'source_sha256\'],\'POSTBUILD SOURCE DRIFT\')\n    binary=tree/\'build/scratch/hcraf-runtime121\'\n    need(binary.is_file() and not binary.is_symlink(),\'MISSING ELF\')\n    arch=subprocess.check_output([\'/usr/bin/readelf\',\'-hW\',str(binary)],text=True)\n    need(\'ELF64\' in arch and \'little endian\' in arch and \'X86-64\' in arch,\'ELF ARCH\')\n    dis=subprocess.check_output([\'/usr/bin/objdump\',\'--disassemble=main\',\'--demangle\',str(binary)],text=True)\n    need(\'<main>:\' in dis and \'nativeWarmupEntrypoint232\' in dis and \'consumeHostFence\' in dis and not any(x in dis for x in (\'Simulator::Run\',\'Simulator::Destroy\')),\'MAIN GUARD DISASSEMBLY\')\n    write(out,{**r,\'status\':\'PASS_NATIVE_COMPILE_AND_ELF_GUARD_ONLY\',\'candidate_elf_sha256\':digest(binary),\'native_invocations\':0,\'study_rows\':0,\'runtime_abi_verified\':False,\'engineering_execution_authorized\':False,\'GO_FREEZE\':False,\'Congestion\':None,\'FutureCongestion\':None})\nif __name__==\'__main__\':\n    action=sys.argv[1]\n    if action==\'install\':install(*map(pathlib.Path,sys.argv[2:]))\n    elif action==\'preflight\':argument_header(public_plan(pathlib.Path(sys.argv[2])));print(\'ENGINEERING ARGUMENT HEADER PIN PASS\')\n    elif action==\'verify\':verify(*map(pathlib.Path,sys.argv[2:]))\n    else:raise ValueError(\'ACTION\')\n', 'prepare_candidate314.py': '"""Generate review-only patch from exact previously verified Native source."""\nfrom pathlib import Path\nimport sys, hashlib, difflib\nBASE_SHA=\'4b4e0cb09f253c05ec86b8e4a0aba5fdeed25bb7d7feab2e8aa2b13bb3afc8ef\'\nsource=Path(sys.argv[1])\nraw=source.read_bytes()\nassert hashlib.sha256(raw).hexdigest()==BASE_SHA,\'wrong Native baseline\'\nbefore=raw.decode()\ns=before\ndef replace(a,b):\n global s\n assert s.count(a)==1,(a[:120],s.count(a))\n s=s.replace(a,b,1)\nreplace(\'#include "hcraf-terminal232.hpp"\',\'#include "hcraf-terminal232.hpp"\\n#include "hcraf-engineering313.hpp"\\n#include "hcraf-engineering-argv313.hpp"\\n#include "hcraf-engineering-terminal313.hpp"\')\nreplace(\' void Configure(const std::vector<HcrafP12R66ScheduleEntry>& p,std::ofstream* out,std::ofstream* faces){m_plan=p;m_out=out;m_faces=faces;}\',\n        \' void Configure(const std::vector<HcrafP12R66ScheduleEntry>& p,std::ofstream* out,std::ofstream* faces,hcraf313::ActiveLifecycle* engineering=nullptr){m_plan=p;m_out=out;m_faces=faces;m_engineering=engineering;}\')\nreplace(\'/* warmup only: intentionally never schedule research Interests */\',\n        \'if(m_engineering){need(now()==0,"V313_APP_START");for(unsigned i=0;i<m_plan.size();++i)Simulator::Schedule(NanoSeconds(m_plan[i].t),&P12R66ProbeApp::Send,this,i);}\')\nreplace(\'private: void Send(unsigned i){need(m_active&&now()==m_plan[i].t,"PROBE_TIME");\',\n        \'private: void Send(unsigned i){need(m_engineering&&m_active&&i<m_plan.size()&&std::getenv("HCRAF123_EPOCH")&&now()==m_plan[i].t,"V313_PROBE_SCOPE_TIME");m_engineering->research(i,now());\')\nreplace(\' std::vector<HcrafP12R66ScheduleEntry> m_plan;std::ofstream* m_out=nullptr;std::ofstream* m_faces=nullptr;\',\n        \' std::vector<HcrafP12R66ScheduleEntry> m_plan;std::ofstream* m_out=nullptr;std::ofstream* m_faces=nullptr;hcraf313::ActiveLifecycle* m_engineering=nullptr;\')\nreplace(\'// V224 frozen argument vector checker: matching a row never authorizes dispatch.\',\n\'\'\'// Review-only active orchestration. No caller enables this mode in main.\nstruct EngineeringBoundary313 {\n NodeContainer nodes;\n const std::vector<std::vector<unsigned>>& paths;\n const std::vector<HcrafP12R66ScheduleEntry>& plan;\n std::ofstream *snap,*maps,*marks;\n hcraf313::ActiveLifecycle& state;\n EngineeringBoundary313(const NodeContainer& n,const std::vector<std::vector<unsigned>>& p,const std::vector<HcrafP12R66ScheduleEntry>& q,std::ofstream* s,std::ofstream* m,std::ofstream* k,hcraf313::ActiveLifecycle& a):nodes(n),paths(p),plan(q),snap(s),maps(m),marks(k),state(a){}\n void Begin(){\n  need(hcraf313::engineeringAdmissionReviewOnly(),"V313_ENGINEERING_NOT_ADMITTED");\n  need(ns3::ndn::hcrafVerifyL3Owners197(l3Inventory197(nodes)),"V313_BEGIN_L3");\n  preEpoch159(nodes,paths,plan);\n  const auto m=mutationCount196;\n  epochSnapshot121(nodes,snap,maps,marks,"BEGIN");\n  need(mutationCount196==m,"V313_BEGIN_MUTATION");\n  state.begin(now(),mutationCount196);\n }\n void End(){\n  need(hcraf313::engineeringAdmissionReviewOnly(),"V313_ENGINEERING_NOT_ADMITTED");\n  need(ns3::ndn::hcrafVerifyL3Owners197(l3Inventory197(nodes)),"V313_END_L3");\n  const auto m=mutationCount196;\n  epochSnapshot121(nodes,snap,maps,marks,"END");\n  need(mutationCount196==m,"V313_END_MUTATION");\n  state.end(now(),mutationCount196);\n  Simulator::Stop();\n }\n};\nstatic void engineeringBackground313(Ptr<PointToPointNetDevice> d,std::ofstream* f,hcraf313::ActiveLifecycle* active,unsigned index){\n need(active&&std::getenv("HCRAF123_EPOCH")&&hcraf313::engineeringAdmissionReviewOnly(),"V313_BACKGROUND_SCOPE");\n active->background(index,now());background(d,f);\n}\n// V224 frozen argument vector checker: matching a row never authorizes dispatch.\'\'\')\nreplace(\'int nativeWarmupDraft162(int argc,char** argv){\\n const unsigned row224=lockedWarmupRow224(argc,argv);\\n need(row224!=0,"V224_ARGUMENT_VECTOR_NOT_FROZEN");\\n need(dispatch123 && authorized123(),"V123_DISPATCH_DENIED");\',\n\'\'\'int nativeWarmupDraft162(int argc,char** argv,bool active313=false){\n // Existing Warmup entrypoint calls with false. No active entrypoint exists.\n const unsigned row224=active313?hcraf313::engineeringRow(argc,argv):lockedWarmupRow224(argc,argv);\n need(row224!=0,"V224_ARGUMENT_VECTOR_NOT_FROZEN");\n const auto permitted313=[&](){return active313?hcraf313::engineeringAdmissionReviewOnly():(dispatch123&&authorized123());};\n need(permitted313(),"V123_DISPATCH_DENIED");\'\'\')\nreplace(\' ::ndn::random::hcrafConfigureEntropy186(entropyPair,topology,static_cast<unsigned>(seed),arm,entropyArm);\',\n\'\'\' if(!active313){::ndn::random::hcrafConfigureEntropy186(entropyPair,topology,static_cast<unsigned>(seed),arm,entropyArm);}\n else{\n  // Proposed natural, unconfigured policy only. No replay arm borrowed from Warmup.\n  // This is not approved entropy scope; the independent engineering gate above\n  // remains hard-denied pending review.\n  need(entropyPair.empty()&&entropyArm.empty(),"V313_NO_WARMUP_ENTROPY_SCOPE");\n  std::fprintf(stderr,"V313_ENGINEERING_ENTROPY_POLICY_PROPOSED_NATURAL_ONLY\\\\n");\n }\'\'\')\nreplace(\'std::ofstream mutations(output+"/epoch_mutations.csv");need(bool(mutations),"EPOCH_MUTATION_OPEN");\',\n\'\'\'std::unique_ptr<hcraf313::ActiveLifecycle> lifecycle313;\n if(active313){\n  std::vector<hcraf313::Tick> r313,b313;\n  for(const auto& item:plan)r313.push_back(item.t);\n  for(const auto& t:bgPlan)b313.push_back(static_cast<hcraf313::Tick>(t));\n  lifecycle313.reset(new hcraf313::ActiveLifecycle(r313,b313));\n }\n std::ofstream mutations(output+"/epoch_mutations.csv");need(bool(mutations),"EPOCH_MUTATION_OPEN");\'\'\')\nreplace(\'requester->Configure(plan,&app,&appFaces);\',\'requester->Configure(plan,&app,&appFaces,lifecycle313.get());\')\nreplace(\' // Warmup-only draft: no research or background scheduling, no epoch environment mutation.\\n try {\\n Simulator::Schedule(MilliSeconds(900),&preEpoch159,nodes,paths,plan);\\n Simulator::Schedule(MilliSeconds(900),&epochSnapshot121,nodes,&snapshots,&epochMaps,&epochMarks,std::string("WARMUP_END"));\',\n\'\'\' std::unique_ptr<EngineeringBoundary313> engineeringBoundary313;\n try {\n if(!active313){\n  // Original locked Warmup: no research or background events.\n  Simulator::Schedule(MilliSeconds(900),&preEpoch159,nodes,paths,plan);\n  Simulator::Schedule(MilliSeconds(900),&epochSnapshot121,nodes,&snapshots,&epochMaps,&epochMarks,std::string("WARMUP_END"));\n }else{\n  need(lifecycle313&&permitted313(),"V313_SCHEDULE_DENIED");\n  engineeringBoundary313.reset(new EngineeringBoundary313(nodes,paths,plan,&snapshots,&epochMaps,&epochMarks,*lifecycle313));\n  Simulator::Schedule(NanoSeconds(hcraf313::beginNs),&EngineeringBoundary313::Begin,engineeringBoundary313.get());\n  unsigned index313=0;\n  for(const auto& t:bgPlan)Simulator::Schedule(NanoSeconds(static_cast<hcraf313::Tick>(t)),&engineeringBackground313,targetDev,&bg,lifecycle313.get(),index313++);\n  need(index313==lifecycle313->plannedBackground(),"V313_BACKGROUND_SCHEDULE_COUNT");\n  Simulator::Schedule(NanoSeconds(hcraf313::endNs),&EngineeringBoundary313::End,engineeringBoundary313.get());\n }\'\'\')\nreplace(\'  need(authorized123()&&!std::getenv("HCRAF123_EPOCH"),"V171_DETACH_NOT_AUTHORIZED");\\n  need(researchSends171==0&&backgroundSends171==0,"V171_DETACH_SCOPE");\',\n\'\'\'  need(permitted313()&&!std::getenv("HCRAF123_EPOCH"),"V171_DETACH_NOT_AUTHORIZED");\n  if(!active313){need(researchSends171==0&&backgroundSends171==0,"V171_DETACH_SCOPE");}\n  else{need(lifecycle313&&researchSends171==lifecycle313->plannedResearch()&&backgroundSends171==lifecycle313->plannedBackground(),"V313_DETACH_COUNTS");}\'\'\')\nreplace(\'need(bool(l)&&l->getForwarder()->hcrafDetachWarmupRecorder172(),"V172_RECORDER_DETACH");\',\n\'\'\'need(bool(l),"V313_RECORDER_OWNER");auto f=l->getForwarder();need(bool(f),"V313_RECORDER_FORWARDER");if(active313){f->hcrafFinish();}else{need(f->hcrafDetachWarmupRecorder172(),"V172_RECORDER_DETACH");}\'\'\')\nreplace(\'  need(dispatch123 && authorized123(),"V187_EXECUTION_HARD_LOCK");\',\n        \'  need(permitted313(),"V187_EXECUTION_HARD_LOCK");\')\nreplace(\' need(warmupBoundaryReturned187 && now()==900000000ULL && researchSends171==0 && backgroundSends171==0,"V187_RUN_RETURN_SCOPE");\\n boundary196.runReturn(now());\\n std::fprintf(stderr,"V187_RUN_RETURN\\\\n");\',\n\'\'\' if(!active313){\n  need(warmupBoundaryReturned187 && now()==900000000ULL && researchSends171==0 && backgroundSends171==0,"V187_RUN_RETURN_SCOPE");\n  boundary196.runReturn(now());\n  std::fprintf(stderr,"V187_RUN_RETURN\\\\n");\n }else{\n  need(lifecycle313&&engineeringBoundary313&&!warmupBoundaryReturned187&&researchSends171==lifecycle313->plannedResearch()&&backgroundSends171==lifecycle313->plannedBackground()&&!std::getenv("HCRAF123_EPOCH"),"V313_RUN_RETURN_SCOPE");\n  lifecycle313->returned(now());\n  need(context.seen.size()==N147&&timingCount123==N147,"V313_DECISION_WITNESS_COUNT");\n  obs.Finish(); for(auto& monitor:monitors)monitor->Finish();\n  lifecycle313->verified(now());\n  engineeringBoundary313.reset(); // release its NodeContainer before teardown\n  std::fprintf(stderr,"V313_RUN_RETURN_ONLY\\\\n");\n }\'\'\')\nreplace(\' hcraf232::finishKnown(row224,witnessSeq,900000000ULL,\\n  {&app,&prod,&qa,&qb,&wire,&bg,&ft,&ev,&cfg,&over,&nfdTrace,&fibTrace,&ids,&mutations,&snapshots,&epochMaps,&epochMarks,&appFaces,&mac,&selection,&rngout},complete,stderr);\',\n\'\'\' if(!active313){\n  hcraf232::finishKnown(row224,witnessSeq,900000000ULL,\n   {&app,&prod,&qa,&qb,&wire,&bg,&ft,&ev,&cfg,&over,&nfdTrace,&fibTrace,&ids,&mutations,&snapshots,&epochMaps,&epochMarks,&appFaces,&mac,&selection,&rngout},complete,stderr);\n }else{\n  need(bool(lifecycle313),"V313_TERMINAL_LIFECYCLE");\n  hcraf313::finishKnown(row224,witnessSeq,*lifecycle313,\n   {&app,&prod,&qa,&qb,&wire,&bg,&ft,&ev,&cfg,&over,&nfdTrace,&fibTrace,&ids,&mutations,&snapshots,&epochMaps,&epochMarks,&appFaces,&mac,&selection,&rngout},complete,stderr);\n }\'\'\')\n# Keep original main/entrypoint and only use existing warmup call.\nmarker=\'// Warmup-only entrypoint: host fence and exact row are checked by main.\'\nassert s.split(marker,1)[1]==before.split(marker,1)[1],\'original dispatch changed\'\nassert s.count(\'nativeWarmupDraft162(argc,argv)\')==1\nassert \'nativeWarmupDraft162(argc,argv,true)\' not in s\ndest=Path(sys.argv[2])\n(dest/\'scratch/hcraf-runtime121.cc\').write_text(s)\npatch=\'\'.join(difflib.unified_diff(before.splitlines(keepends=True),s.splitlines(keepends=True),fromfile=\'a/scratch/hcraf-runtime121.cc\',tofile=\'b/scratch/hcraf-runtime121.cc\'))\n(dest/\'review-only-active-runner313.patch\').write_text(patch)\nprint(\'baseline\',BASE_SHA,\'candidate\',hashlib.sha256(s.encode()).hexdigest(),\'diff bytes\',len(patch))\n', 'hcraf-engineering313.hpp': '#pragma once\n// Review-only active lifecycle contract; independent of ns-3 and of authority.\n#include <cstdint>\n#include <cstddef>\n#include <vector>\n#include <stdexcept>\n#include <string>\n#include <limits>\n#include <algorithm>\n#include <utility>\nnamespace hcraf313 {\nusing Tick=std::uint64_t;\nconstexpr Tick beginNs=900000000ULL, endNs=20000000000ULL;\nconstexpr std::size_t researchCount=126;\ninline void check(bool b,const char* why){if(!b)throw std::runtime_error(why);}\n// Fail-closed by construction. A future, separately reviewed engineering\n// admission mechanism must be implemented and signed off before activation.\n// The Warmup host-fence must NEVER authorize this distinct engineering scope.\ninline bool engineeringAdmissionReviewOnly() noexcept { return false; }\nclass ActiveLifecycle {\n enum class Phase { Planned, Begun, Ended, Returned, Verified, Terminal };\n Phase phase_=Phase::Planned;\n std::vector<Tick> research_, background_;\n std::size_t r_=0,b_=0;\n Tick mutationBegin_=0,last_=0;\n static void schedule(const std::vector<Tick>& v,Tick max,const char* why) {\n  check(!v.empty(),why);\n  for(std::size_t i=0;i<v.size();++i)\n   check(v[i]>beginNs&&v[i]<=max&&(i==0||v[i]>v[i-1]),why);\n }\npublic:\n ActiveLifecycle(std::vector<Tick> r,std::vector<Tick> b):research_(std::move(r)),background_(std::move(b)){\n  check(research_.size()==researchCount,"V313_RESEARCH_PLAN_COUNT");\n  // One-second Interest lifetime plus time for final observation and drain.\n  schedule(research_,endNs-1000000000ULL,"V313_RESEARCH_WINDOW");\n  schedule(background_,endNs-1000000000ULL,"V313_BACKGROUND_WINDOW");\n }\n void begin(Tick t,Tick mutationCount){\n  check(phase_==Phase::Planned&&t==beginNs,"V313_BEGIN");\n  mutationBegin_=mutationCount;last_=t;phase_=Phase::Begun;\n }\n void research(std::size_t index,Tick t){\n  check(phase_==Phase::Begun&&index==r_&&r_<research_.size()&&t==research_[r_]&&t>=last_,"V313_RESEARCH_SEND");\n  ++r_;last_=t;\n }\n void background(std::size_t index,Tick t){\n  check(phase_==Phase::Begun&&index==b_&&b_<background_.size()&&t==background_[b_]&&t>=last_,"V313_BACKGROUND_SEND");\n  ++b_;last_=t;\n }\n void end(Tick t,Tick mutationCount){\n  check(phase_==Phase::Begun&&t==endNs&&r_==research_.size()&&b_==background_.size(),"V313_END_COUNT_TIME");\n  check(mutationCount==mutationBegin_,"V313_OBSERVED_MUTATION");\n  phase_=Phase::Ended;\n }\n void returned(Tick t){\n  check(phase_==Phase::Ended&&t==endNs,"V313_RUN_RETURN");phase_=Phase::Returned;\n }\n void verified(Tick t){\n  check(phase_==Phase::Returned&&t==endNs,"V313_POST_RUN");phase_=Phase::Verified;\n }\n void terminal(){\n  check(phase_==Phase::Verified,"V313_TERMINAL");phase_=Phase::Terminal;\n }\n std::size_t plannedResearch()const noexcept{return research_.size();}\n std::size_t plannedBackground()const noexcept{return background_.size();}\n std::size_t researchSent()const noexcept{return r_;}\n std::size_t backgroundSent()const noexcept{return b_;}\n};\n}\n', 'hcraf-engineering-terminal313.hpp': '#pragma once\n#include "hcraf-terminal232.hpp"\n#include "hcraf-engineering313.hpp"\nnamespace hcraf313 {\n// Provisional native return only. Host must verify process containment and\n// sealed raw files; never represents dataset, G3, F3, or label acceptance.\ninline void finishKnown(unsigned row,std::uint64_t seq,ActiveLifecycle& active,\n std::initializer_list<std::ofstream*> raw,std::ofstream& complete,FILE* log){\n hcraf232::require(row>=1&&row<=7&&seq>0&&seq<std::numeric_limits<std::uint64_t>::max(),"V313_TERMINAL_SCOPE");\n hcraf232::require(log&&std::ferror(log)==0,"V313_LOG_STATE");\n active.terminal();\n for(auto* s:raw){hcraf232::require(s&&s!=&complete,"V313_RAW_SET");hcraf232::closeChecked(*s);}\n hcraf232::require(complete.is_open()&&bool(complete),"V313_COMPLETE_OPEN");\n complete<<(seq+1)<<\',\'<<endNs<<",ENGINEERING_KNOWN_CHECKS_RETURNED\\n";\n hcraf232::require(bool(complete),"V313_COMPLETE_WRITE");hcraf232::closeChecked(complete);\n hcraf232::require(std::fprintf(log,"V313_NATIVE_TERMINAL\\tKNOWN_CHECKS_RETURNED\\t%u\\t%llu\\t%llu\\n",row,\n  static_cast<unsigned long long>(seq+1),static_cast<unsigned long long>(endNs))>0&&std::fflush(log)==0&&std::ferror(log)==0,"V313_TERMINAL_LOG");\n}\n}\n'}
+        for n,b in files.items():
+            p=r/n
+            need(not p.exists(),'SOURCE COLLISION')
+            p.write_text(b)
+        obj.update(version='0.55.12',status='PROTECTED_ENGINEERING7_COMPILE_ONLY')
+        obj['files']={str(p.relative_to(r)):sha(p) for p in r.rglob('*') if p.is_file() and p!=m and '__pycache__' not in p.parts}
+        m.write_text(json.dumps(obj,sort_keys=True,separators=(',',':'))+'\n')
+        print('SEALED COMPILE-ONLY RELEASE',sha(m))
+        PY314
+        /bin/bash "$GITHUB_WORKSPACE/v282_source/build_context288.sh" "$GITHUB_WORKSPACE/v282_source"
+        python3 -B v282_source/preflight282.py
+        PYTHONPATH=v282_source python3 -B -c "from candidate298_check import maps; maps(); print('CANDIDATE SOURCE MAP PASS')"
+        python3 -B v282_source/tests292/test_transport292.py
+        python3 -B v282_source/readiness300.py > FROZEN_PRECHECK300.json
+        python3 -B v282_source/test300.py
+        python3 -B v282_source/test302.py
+        python3 -B v282_source/overlay314.py preflight "$GITHUB_WORKSPACE"
+    - name: Replay exact real security artifact and 12 negative controls before compilation
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -B v282_source/test303.py --github > REAL_SECURITY_REGRESSION303.json
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Check all 16 historical dependencies and five parents before compilation
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -B v282_source/parent_transport292.py preflight > artifact_availability282.json
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Install one-shot root-owned diagnostic release
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' "$GITHUB_WORKSPACE/v282_source/diagnostic282.py" install-host
+    - name: Verify dedicated host isolation before cost-intensive build
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo -n /usr/sbin/useradd --system --no-create-home --user-group --shell /usr/sbin/nologin hcraf282diagnostic
+        sudo -n /usr/bin/test -f /sys/fs/cgroup/cgroup.controllers
+        sudo -n /usr/bin/unshare --net --ipc -- /usr/bin/true
+        sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' /hcraf-v282/release/diagnostic282.py host-probe
+    - name: Compile Native Engineering7 runner once; inspect ELF without running it
+      shell: bash
+      run: |
+        set -euo pipefail
+        /bin/bash "$GITHUB_WORKSPACE/v282_source/build_context288.sh" "$GITHUB_WORKSPACE/v282_source"
+        left=$(sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY /usr/bin/python3 -I -B -c 'import runpy,sys,pathlib;p=sys.argv[1];sys.path.insert(0,str(pathlib.Path(p).parent));sys.argv=sys.argv[1:];runpy.run_path(p,run_name="__main__")' /hcraf-v282/release/diagnostic282.py remaining 2100)
+        build_seconds=$((left-120))
+        test "$build_seconds" -gt 0
+        name="hcraf-v282-build-$GITHUB_RUN_ID"
+        trap 'sudo -n docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+        timeout --kill-after=10s "$build_seconds" sudo -n --preserve-env=GITHUB_ACTIONS,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,GITHUB_RUN_ID,GITHUB_SHA,GITHUB_WORKFLOW_REF,GITHUB_WORKFLOW_SHA,DIAGNOSTIC_ONLY,P12R_DEV_SOURCE_SHA256,P12T_SOURCE_SHA256,P12U_SOURCE_SHA256,P12V_SOURCE_SHA256,P12S_SOURCE_SHA256,P12R_SOURCE_SHA256,V05231_SOURCE_SHA256,V05225_SOURCE_SHA256,V0526_SOURCE_SHA256,V05216_SOURCE_SHA256,V05218_SOURCE_SHA256,V05219_SOURCE_SHA256,V05220_SOURCE_SHA256,V05221_SOURCE_SHA256,V05222_SOURCE_SHA256,P12R66_SOURCE_SHA256,P12R66_PREREG_SHA256,P12R66_PREREG,P12R66_FAILED_ZIP,P12R66_FAILED_SHA,PYTHONDONTWRITEBYTECODE,V80_SOURCE_SHA,V81_SOURCE_SHA,V82_SOURCE_SHA,V83_SOURCE_SHA,V84_SOURCE_SHA,V86_SOURCE_SHA,GH_TOKEN docker run --name "$name" --rm \
+          -v "$GITHUB_WORKSPACE:/repo" -v /hcraf-v282/state:/work282 -v /hcraf-v282/release:/release282:ro \
+          -w /repo -e P12R_DEV_SOURCE_SHA256 -e P12T_SOURCE_SHA256 -e P12U_SOURCE_SHA256 -e P12V_SOURCE_SHA256 -e P12S_SOURCE_SHA256 -e P12R_SOURCE_SHA256 -e V05231_SOURCE_SHA256 -e V05225_SOURCE_SHA256 -e V0526_SOURCE_SHA256 -e V05216_SOURCE_SHA256 -e V05218_SOURCE_SHA256 -e V05219_SOURCE_SHA256 -e V05220_SOURCE_SHA256 -e V05221_SOURCE_SHA256 -e V05222_SOURCE_SHA256 -e P12R66_SOURCE_SHA256 -e P12R66_PREREG_SHA256 -e P12R66_PREREG -e P12R66_FAILED_ZIP -e P12R66_FAILED_SHA -e PYTHONDONTWRITEBYTECODE -e V80_SOURCE_SHA -e V81_SOURCE_SHA -e V82_SOURCE_SHA -e V83_SOURCE_SHA -e V84_SOURCE_SHA -e V86_SOURCE_SHA -e GH_TOKEN -e GITHUB_ACTIONS -e GITHUB_REPOSITORY -e GITHUB_REF -e GITHUB_EVENT_NAME -e GITHUB_RUN_ATTEMPT -e GITHUB_RUN_ID -e GITHUB_SHA -e GITHUB_WORKFLOW_REF -e GITHUB_WORKFLOW_SHA -e DIAGNOSTIC_ONLY -e GITHUB_WORKSPACE=/repo ubuntu:20.04 /bin/bash /release282/build282.sh
+      env:
+        P12R_DEV_SOURCE_SHA256: d90d0766984ee1d9d2599b69655605c0cf08d16d3369d08ca7c729c58e8bed10
+        P12T_SOURCE_SHA256: 08b76621c5cb371fe04955d42b27f1a682f883f058ec06f050c60c42724fafa1
+        P12U_SOURCE_SHA256: 469afe7567e375db8d07d16802ddde6dbf68bfd1aadd15c4f7d6ddd3761b401d
+        P12V_SOURCE_SHA256: 871bcf33b5d3ed4745ccffc0b2529900b3e0987fffdde170656544d29174cf64
+        P12S_SOURCE_SHA256: 587d792d7e7e7f1837da8df0490b6fba5a0394248917ae2f0b570bb925b594e0
+        P12R_SOURCE_SHA256: dbb12863ca83c26b687b243211aaf698986b8d6f2f7b8656cffb06278751ae30
+        V05231_SOURCE_SHA256: f45e1e1b9dfa276568e9c3b6989dfec6496e8fc7e3d86e1b30d53963b549a265
+        V05225_SOURCE_SHA256: 13ff992e6be059e0ba8f92bb1cf97f76d5c3ed78fe259cfe43b78f47c01ce287
+        V0526_SOURCE_SHA256: bc18ad86a07036250b3ec488df90e7d1936706b56185fac0a942d4ca6bc08d63
+        V05216_SOURCE_SHA256: 33b4c9d18d1f0f3cef581ce4e2b8e983295eb678d67a3939a8b4faa786fcc0b5
+        V05218_SOURCE_SHA256: e4cf3e0b0784763746c3a690a9f716f70ecb27a5a88d9ac2a31fb798fa3992fb
+        V05219_SOURCE_SHA256: 72e46581c8124e83372fb84f5bf014637d44d1c61f990cb8d0582f04de14b96f
+        V05220_SOURCE_SHA256: 000f5d89c0490c46afdc5e4d741dcf85935e193f013dd37a4ed33299b7403082
+        V05221_SOURCE_SHA256: 21f0ac48cb825a97b8deb8bc8b2377483a1140fe9ffa2e0aaa32872e26451df2
+        V05222_SOURCE_SHA256: 351a57feec078bcadf9ba207087bb9774bee0c829aac38bacc5801ae810daddf
+        P12R66_SOURCE_SHA256: b242ab5941e4373105ac9c00c77a5f5d9dcf3caa4ed17f8c97d8bb4b5566cd20
+        P12R66_PREREG_SHA256: c747798391c9324867b94809c9a7e095eda081dc1bee9523be40896b3521a78a
+        P12R66_PREREG: p12r66_auth/prereg.zip
+        P12R66_FAILED_ZIP: p12r66_auth/failed.zip
+        P12R66_FAILED_SHA: 8abd79d7123d9789b8d29af5ddecf29dfe3fb0ec54f44d71d94a710c845e3cf0
+        PYTHONDONTWRITEBYTECODE: '1'
+        V80_SOURCE_SHA: 5034e219e19c0e936aad70015d67ee5fcb13664bf08ee63728cf2c7229dfbd4a
+        V81_SOURCE_SHA: ccd28e36049321aa672ca3fb79dbe49d5781b218c252a71358c665991fa9dc85
+        V82_SOURCE_SHA: 10fca0e964f2b1f9748f5021942fc86580af1294204f1527a202802b44ef8f50
+        V83_SOURCE_SHA: 5bd1e2f725f4a51333e0d2a61c9dc2369f43c9081f6b62e135ab7ddffe174cab
+        V84_SOURCE_SHA: bf5b428de8590de25c8665008108e72893132806aa5a9015068d32cb59884ad4
+        V86_SOURCE_SHA: 31ddf15165580252ad130b6baabb8f1a1b4ca5877d3cfa70844007a285dd41ec
+        GH_TOKEN: ${{ github.token }}
+    - name: Preserve minimal compile status only
+      if: always()
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/compile314"
+        export OUT="$RUNNER_TEMP/compile314"
+        python3 -B - <<'PYCODE'
+        import pathlib,os,json
+        o=pathlib.Path(os.environ['OUT'])
+        p=pathlib.Path('v282_result')
+        r={'version':'0.55.12','run_id':os.environ['GITHUB_RUN_ID'],'commit':os.environ['GITHUB_SHA'],'status':'BLOCKED_OR_INCOMPLETE','native_execution_authorized':False,'G3_accepted':False,'F3_ready':False,'GO_FREEZE':False,'official_dataset_rows':0}
+        for n in ('OVERLAY314.json','COMPILE314.json'):
+            q=p/n
+            if q.is_file() and not q.is_symlink() and q.stat().st_size<16384:
+                d=json.loads(q.read_text())
+                (o/n).write_text(json.dumps(d,sort_keys=True)+'\n')
+        if (o/'COMPILE314.json').is_file() and (p/'native_build.exit0').is_file():
+            r['status']=json.loads((o/'COMPILE314.json').read_text())['status']
+        (o/'STATUS314.json').write_text(json.dumps(r,sort_keys=True)+'\n')
+        PYCODE
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: hcraf-engineering7-compile-v05512-${{ github.run_id }}
+        path: ${{ runner.temp }}/compile314
+        if-no-files-found: error
+        retention-days: 7
