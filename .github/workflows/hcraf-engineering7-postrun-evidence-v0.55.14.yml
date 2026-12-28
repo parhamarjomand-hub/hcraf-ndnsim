@@ -1,0 +1,454 @@
+name: "HCRAF Engineering7 v0.55.14 \u2014 aggregate evidence (NO DATASET)"
+'on':
+  push:
+    branches:
+    - main
+    paths:
+    - .github/workflows/hcraf-engineering7-postrun-evidence-v0.55.14.yml
+  workflow_dispatch: {}
+permissions:
+  actions: read
+  contents: read
+jobs:
+  evidence_only:
+    if: ${{ github.repository == 'parhamarjomand-hub/hcraf-ndnsim' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Verify exact successful encrypted parent and aggregate evidence only
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/hcraf316"
+        cd "$RUNNER_TEMP/hcraf316"
+        cat > verify316.py <<'PY316'
+        """GitHub read-only verification of the public encrypted parent and approved
+        aggregate receipt. It cannot decrypt or independently replay private raw.
+        No simulator, no scientific release, no secret or environment reviewer needed.
+        """
+        import argparse,copy,hashlib,io,json,os,pathlib,re,urllib.request,urllib.error,urllib.parse,zipfile
+        RUN=52245996469; ART=18032750087; COMMIT='4b30cd2265de9cd29f942ab99ee6a4adc52ba28b'
+        ARCHIVE='59eb4923cca753913ed73e432e676b90a6c6c83eded9e65f0a3d997a6f000dac'
+        CIPHER='e838aacb302c3f0fd55fdf541d5890b55a365c2cea896ccabd569e668755097c'
+        PLAN='8353911f8d35f878af20525f3aa5732966ab308187638040cef3f3271e710e96'
+        REPO='parhamarjomand-hub/hcraf-ndnsim'
+        DOMAINS=('management','rib','fib_child','fib','pit','cs','dnl','face','pending','scheduler','clock','rng','ns3_rng','boundary','observer')
+        LOCKS={'G3_accepted':False,'G3_domains_accepted':0,'D_new':None,'F3_ready':False,'GO_FREEZE':False,'training_ready':False,'NSGAIII_authorized':False,'heldout_release_authorized':False,'official_dataset_rows':0,'Congestion':None,'FutureCongestion':None,'official_label_release_authorized':False}
+        TOTALS=('candidate_rows','episodes','current_area_matches','future_area_matches','current_preview_positive','current_selected_preview_positive','future_preview_positive','raw_files','trace_lines','routed_lines','unclassified_lines')
+        def need(x,msg):
+         if not x:raise ValueError(msg)
+        def sha(b):return hashlib.sha256(b).hexdigest()
+        def n(x):return type(x) is int and x>=0
+        def validate_aggregate(a):
+         fixed={'version':'0.55.14','scope':'PUBLIC_AGGREGATE_OF_PRIVATE_ACTUAL_DIAGNOSTIC_AUDIT_ONLY','source_run_id':RUN,'source_commit':COMMIT,'source_artifact_id':ART,'source_artifact_sha256':ARCHIVE,'locked_plan_sha256':PLAN,'source_artifact_status':'PASS_ENGINEERING7_RAW_CAPTURE_DIAGNOSTIC_ONLY','g3_required_fresh_pairs':15,'g3_eligible_pairs_from_engineering7':0,'physical_controls_descriptive_only':True,'continuous_route_identity_verified':False,'native_active_construct_verified':False,'full_runtime_provider_equivalence':False}
+         need(set(a)==set(fixed)|set(LOCKS)|{'case_rows','totals','g3_domains','independent_local_integrator_tests'},'aggregate schema')
+         need(all(a[k]==v and type(a[k]) is type(v) for k,v in {**fixed,**LOCKS}.items()),'source or scientific flags')
+         need(n(a['independent_local_integrator_tests']) and a['independent_local_integrator_tests']>=13,'local test receipt')
+         r=a['case_rows'];need(type(r) is list and len(r)==7,'seven cases')
+         for i,x in enumerate(r,1):
+          need(set(x)==set(TOTALS)|{'sequence','regime','outcomes','hop_counts','mutation_fence_pass','official_labels'},'case schema')
+          need(all(n(x[k]) for k in TOTALS) and type(x['sequence']) is int and x['sequence']==i and x['regime']==f'C{i-1}','case identity/count types')
+          need(x['candidate_rows']==x['current_area_matches']==378 and x['episodes']==x['future_area_matches']==126,'mathematical coverage')
+          need(x['current_preview_positive']<=378 and x['current_selected_preview_positive']<=min(126,x['current_preview_positive']) and x['future_preview_positive']<=126,'positive count bounds')
+          need(x['mutation_fence_pass'] is True and type(x['official_labels']) is int and x['official_labels']==0,'diagnostic only')
+          need(set(x['outcomes'])=={'SUCCESS','TIMEOUT','NACK','CANCELLED'} and all(n(v) for v in x['outcomes'].values()) and sum(x['outcomes'].values())==126,'outcome counts')
+          need(set(x['hop_counts'])=={'1','2','3'} and all(n(v) for v in x['hop_counts'].values()) and sum(x['hop_counts'].values())==126,'hop counts')
+          need(x['raw_files']>0 and x['trace_lines']>0 and x['trace_lines']==x['routed_lines']+x['unclassified_lines'],'trace inventory')
+         need(set(a['totals'])==set(TOTALS) and all(n(a['totals'][k]) and a['totals'][k]==sum(x[k] for x in r) for k in TOTALS),'aggregate totals')
+         need(a['totals']['raw_files']==448,'parent capture inventory')
+         need(set(a['g3_domains'])==set(DOMAINS),'all G3 domains')
+         for d,v in a['g3_domains'].items():
+          need(set(v)=={'observed_marker_records','decision','complete_comparison'} and n(v['observed_marker_records']) and v['observed_marker_records']<=a['totals']['routed_lines'] and v['decision']=='UNKNOWN' and v['complete_comparison'] is False,'domain evidence scope')
+         return a
+        def validate_parent(blob):
+         need(sha(blob)==ARCHIVE,'parent artifact digest')
+         with zipfile.ZipFile(io.BytesIO(blob)) as z:
+          need(len(z.namelist())==2 and set(z.namelist())=={'STATUS315.json','engineering315-raw.cms'},'encrypted parent members')
+          s=json.loads(z.read('STATUS315.json'))
+          need(sha(z.read('engineering315-raw.cms'))==CIPHER==s['encrypted_archive_sha256'],'cipher digest')
+         need(s['run_id']==RUN and s['commit']==COMMIT and type(s['attempt']) is int and s['attempt']==1 and s['status']=='PASS_ENGINEERING7_RAW_CAPTURE_DIAGNOSTIC_ONLY' and s['attempted_cases']==s['completed_cases']==7 and s['same_session_startup_abi_pass'] is True,'parent status')
+         need(all(s[k] is False for k in ('G3_accepted','F3_ready','GO_FREEZE','training_ready')) and s['Congestion'] is s['FutureCongestion'] is None and type(s['official_dataset_rows']) is int and s['official_dataset_rows']==0,'parent locks')
+         return s
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+         def redirect_request(self,*args,**kwargs):return None
+        def api(path,token):
+         req=urllib.request.Request('https://api.github.com/repos/'+REPO+path,headers={'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'HCRAF316'})
+         with urllib.request.urlopen(req,timeout=45) as f:return json.load(f)
+        def download(token):
+         req=urllib.request.Request('https://api.github.com/repos/'+REPO+f'/actions/artifacts/{ART}/zip',headers={'Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'HCRAF316'})
+         op=urllib.request.build_opener(NoRedirect())
+         try:
+          with op.open(req,timeout=45) as r:
+           b=r.read(40000001);need(len(b)<=40000000,'artifact bound');return b
+         except urllib.error.HTTPError as e:
+          need(e.code in (301,302,303,307,308),'artifact unavailable')
+          loc=e.headers.get('Location','');uri=urllib.parse.urlparse(loc)
+          need(uri.scheme=='https' and bool(uri.hostname) and uri.username is None and uri.password is None,'artifact redirect')
+         # Deliberately do not forward GitHub Authorization to temporary storage.
+         try:
+          with urllib.request.urlopen(urllib.request.Request(loc,headers={'User-Agent':'HCRAF316'}),timeout=120) as r:
+           b=r.read(40000001)
+         except Exception:raise RuntimeError('temporary artifact transfer failed') from None
+         need(len(b)<=40000000,'artifact bound');return b
+        def negative_controls(a,blob):
+         def mutate(p,v):
+          x=copy.deepcopy(a);o=x
+          for k in p[:-1]:o=o[k]
+          o[p[-1]]=v;return x
+         checks=[(['source_run_id'],RUN+1),(['source_commit'],'0'*40),(['source_artifact_sha256'],'0'*64),(['case_rows',0,'current_area_matches'],377),(['case_rows',1,'future_preview_positive'],127),(['case_rows',2,'official_labels'],1),(['case_rows',3,'hop_counts','2'],127),(['totals','episodes'],881),(['g3_domains','pit','decision'],'PASS'),(['g3_eligible_pairs_from_engineering7'],15),(['G3_accepted'],True),(['F3_ready'],True),(['Congestion'],0),(['FutureCongestion'],1),(['GO_FREEZE'],True),(['official_dataset_rows'],882)]
+         for p,v in checks:
+          try:validate_aggregate(mutate(p,v))
+          except ValueError:pass
+          else:raise ValueError('bad aggregate accepted: '+str(p))
+         try:validate_parent(blob[:-1]+bytes([blob[-1]^1]))
+         except ValueError:pass
+         else:raise ValueError('modified parent accepted')
+         return len(checks)+1
+        def run(a_bytes,blob,out,api_verified):
+         a=json.loads(a_bytes);validate_aggregate(a);validate_parent(blob);neg=negative_controls(a,blob)
+         r={'version':'0.55.14','status':'PASS_AGGREGATE_AND_ENCRYPTED_PARENT_BINDING_ONLY','source_run_id':RUN,'source_artifact_id':ART,'source_artifact_sha256':ARCHIVE,'source_commit':COMMIT,'aggregate_sha256':sha(a_bytes),'github_parent_metadata_verified':api_verified,'negative_controls_passed':neg,'private_actual_replay_location':'offline user workspace, not repeated in GitHub','private_raw_decrypted_in_github':False,'native_invocations':0,'totals':a['totals'],'g3_required_fresh_pairs':15,'g3_eligible_pairs_from_engineering7':0,**LOCKS}
+         out.mkdir(parents=True,exist_ok=True)
+         (out/'STATUS316.json').write_text(json.dumps(r,sort_keys=True,indent=2)+'\n')
+         (out/'PUBLIC_AGGREGATE316.json').write_bytes(a_bytes)
+         print('PASS aggregate and encrypted parent binding only; no official release; controls:',neg)
+        def main():
+         p=argparse.ArgumentParser();p.add_argument('--aggregate',type=pathlib.Path,required=True);p.add_argument('--out',type=pathlib.Path,required=True);p.add_argument('--local-parent',type=pathlib.Path);v=p.parse_args()
+         if v.local_parent:
+          blob=v.local_parent.read_bytes();verified=False
+         else:
+          need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')==REPO and os.environ.get('GITHUB_REF')=='refs/heads/main','GitHub main only')
+          token=os.environ['GH_TOKEN'];r=api(f'/actions/runs/{RUN}',token);need(r['id']==RUN and r['head_sha']==COMMIT and r['head_branch']=='main' and r['status']=='completed' and r['conclusion']=='success','official parent run')
+          a=api(f'/actions/artifacts/{ART}',token);need(a['id']==ART and a['expired'] is False and a['digest']=='sha256:'+ARCHIVE and a['workflow_run']['id']==RUN and a['workflow_run']['head_sha']==COMMIT,'official artifact metadata')
+          blob=download(token);verified=True
+         run(v.aggregate.read_bytes(),blob,v.out,verified)
+        if __name__=='__main__':main()
+        PY316
+        cat > AGGREGATE316.json <<'JSON316'
+        {
+          "Congestion": null,
+          "D_new": null,
+          "F3_ready": false,
+          "FutureCongestion": null,
+          "G3_accepted": false,
+          "G3_domains_accepted": 0,
+          "GO_FREEZE": false,
+          "NSGAIII_authorized": false,
+          "case_rows": [
+            {
+              "candidate_rows": 378,
+              "current_area_matches": 378,
+              "current_preview_positive": 0,
+              "current_selected_preview_positive": 0,
+              "episodes": 126,
+              "future_area_matches": 126,
+              "future_preview_positive": 0,
+              "hop_counts": {
+                "1": 126,
+                "2": 0,
+                "3": 0
+              },
+              "mutation_fence_pass": true,
+              "official_labels": 0,
+              "outcomes": {
+                "CANCELLED": 0,
+                "NACK": 0,
+                "SUCCESS": 126,
+                "TIMEOUT": 0
+              },
+              "raw_files": 49,
+              "regime": "C0",
+              "routed_lines": 119765,
+              "sequence": 1,
+              "trace_lines": 126594,
+              "unclassified_lines": 6829
+            },
+            {
+              "candidate_rows": 378,
+              "current_area_matches": 378,
+              "current_preview_positive": 48,
+              "current_selected_preview_positive": 22,
+              "episodes": 126,
+              "future_area_matches": 126,
+              "future_preview_positive": 16,
+              "hop_counts": {
+                "1": 0,
+                "2": 126,
+                "3": 0
+              },
+              "mutation_fence_pass": true,
+              "official_labels": 0,
+              "outcomes": {
+                "CANCELLED": 0,
+                "NACK": 0,
+                "SUCCESS": 126,
+                "TIMEOUT": 0
+              },
+              "raw_files": 64,
+              "regime": "C1",
+              "routed_lines": 216709,
+              "sequence": 2,
+              "trace_lines": 224099,
+              "unclassified_lines": 7390
+            },
+            {
+              "candidate_rows": 378,
+              "current_area_matches": 378,
+              "current_preview_positive": 0,
+              "current_selected_preview_positive": 0,
+              "episodes": 126,
+              "future_area_matches": 126,
+              "future_preview_positive": 8,
+              "hop_counts": {
+                "1": 0,
+                "2": 41,
+                "3": 85
+              },
+              "mutation_fence_pass": true,
+              "official_labels": 0,
+              "outcomes": {
+                "CANCELLED": 0,
+                "NACK": 0,
+                "SUCCESS": 126,
+                "TIMEOUT": 0
+              },
+              "raw_files": 74,
+              "regime": "C2",
+              "routed_lines": 228913,
+              "sequence": 3,
+              "trace_lines": 236715,
+              "unclassified_lines": 7802
+            },
+            {
+              "candidate_rows": 378,
+              "current_area_matches": 378,
+              "current_preview_positive": 64,
+              "current_selected_preview_positive": 22,
+              "episodes": 126,
+              "future_area_matches": 126,
+              "future_preview_positive": 27,
+              "hop_counts": {
+                "1": 0,
+                "2": 41,
+                "3": 85
+              },
+              "mutation_fence_pass": true,
+              "official_labels": 0,
+              "outcomes": {
+                "CANCELLED": 0,
+                "NACK": 0,
+                "SUCCESS": 113,
+                "TIMEOUT": 13
+              },
+              "raw_files": 74,
+              "regime": "C3",
+              "routed_lines": 281914,
+              "sequence": 4,
+              "trace_lines": 289638,
+              "unclassified_lines": 7724
+            },
+            {
+              "candidate_rows": 378,
+              "current_area_matches": 378,
+              "current_preview_positive": 0,
+              "current_selected_preview_positive": 0,
+              "episodes": 126,
+              "future_area_matches": 126,
+              "future_preview_positive": 30,
+              "hop_counts": {
+                "1": 0,
+                "2": 126,
+                "3": 0
+              },
+              "mutation_fence_pass": true,
+              "official_labels": 0,
+              "outcomes": {
+                "CANCELLED": 0,
+                "NACK": 0,
+                "SUCCESS": 114,
+                "TIMEOUT": 12
+              },
+              "raw_files": 64,
+              "regime": "C4",
+              "routed_lines": 287234,
+              "sequence": 5,
+              "trace_lines": 294624,
+              "unclassified_lines": 7390
+            },
+            {
+              "candidate_rows": 378,
+              "current_area_matches": 378,
+              "current_preview_positive": 0,
+              "current_selected_preview_positive": 0,
+              "episodes": 126,
+              "future_area_matches": 126,
+              "future_preview_positive": 0,
+              "hop_counts": {
+                "1": 126,
+                "2": 0,
+                "3": 0
+              },
+              "mutation_fence_pass": true,
+              "official_labels": 0,
+              "outcomes": {
+                "CANCELLED": 0,
+                "NACK": 0,
+                "SUCCESS": 123,
+                "TIMEOUT": 3
+              },
+              "raw_files": 49,
+              "regime": "C5",
+              "routed_lines": 132164,
+              "sequence": 6,
+              "trace_lines": 150458,
+              "unclassified_lines": 18294
+            },
+            {
+              "candidate_rows": 378,
+              "current_area_matches": 378,
+              "current_preview_positive": 0,
+              "current_selected_preview_positive": 0,
+              "episodes": 126,
+              "future_area_matches": 126,
+              "future_preview_positive": 0,
+              "hop_counts": {
+                "1": 0,
+                "2": 41,
+                "3": 85
+              },
+              "mutation_fence_pass": true,
+              "official_labels": 0,
+              "outcomes": {
+                "CANCELLED": 0,
+                "NACK": 0,
+                "SUCCESS": 126,
+                "TIMEOUT": 0
+              },
+              "raw_files": 74,
+              "regime": "C6",
+              "routed_lines": 159100,
+              "sequence": 7,
+              "trace_lines": 166902,
+              "unclassified_lines": 7802
+            }
+          ],
+          "continuous_route_identity_verified": false,
+          "full_runtime_provider_equivalence": false,
+          "g3_domains": {
+            "boundary": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 1058
+            },
+            "clock": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 1089328
+            },
+            "cs": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 280
+            },
+            "dnl": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 3601
+            },
+            "face": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 116
+            },
+            "fib": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 24913
+            },
+            "fib_child": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 9408
+            },
+            "management": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 49247
+            },
+            "ns3_rng": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 6706
+            },
+            "observer": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 18894
+            },
+            "pending": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 64568
+            },
+            "pit": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 46001
+            },
+            "rib": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 112
+            },
+            "rng": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 16362
+            },
+            "scheduler": {
+              "complete_comparison": false,
+              "decision": "UNKNOWN",
+              "observed_marker_records": 969823
+            }
+          },
+          "g3_eligible_pairs_from_engineering7": 0,
+          "g3_required_fresh_pairs": 15,
+          "heldout_release_authorized": false,
+          "independent_local_integrator_tests": 13,
+          "locked_plan_sha256": "8353911f8d35f878af20525f3aa5732966ab308187638040cef3f3271e710e96",
+          "native_active_construct_verified": false,
+          "official_dataset_rows": 0,
+          "official_label_release_authorized": false,
+          "physical_controls_descriptive_only": true,
+          "scope": "PUBLIC_AGGREGATE_OF_PRIVATE_ACTUAL_DIAGNOSTIC_AUDIT_ONLY",
+          "source_artifact_id": 18032750087,
+          "source_artifact_sha256": "59eb4923cca753913ed73e432e676b90a6c6c83eded9e65f0a3d997a6f000dac",
+          "source_artifact_status": "PASS_ENGINEERING7_RAW_CAPTURE_DIAGNOSTIC_ONLY",
+          "source_commit": "4b30cd2265de9cd29f942ab99ee6a4adc52ba28b",
+          "source_run_id": 52245996469,
+          "totals": {
+            "candidate_rows": 2646,
+            "current_area_matches": 2646,
+            "current_preview_positive": 112,
+            "current_selected_preview_positive": 44,
+            "episodes": 882,
+            "future_area_matches": 882,
+            "future_preview_positive": 81,
+            "raw_files": 448,
+            "routed_lines": 1425799,
+            "trace_lines": 1489030,
+            "unclassified_lines": 63231
+          },
+          "training_ready": false,
+          "version": "0.55.14"
+        }
+        JSON316
+        python3 -B verify316.py --aggregate AGGREGATE316.json --out result
+    - name: Upload public aggregate and verification status
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-engineering7-aggregate-v05514-${{ github.run_id }}
+        path: ${{ runner.temp }}/hcraf316/result
+        if-no-files-found: error
+        retention-days: 7
