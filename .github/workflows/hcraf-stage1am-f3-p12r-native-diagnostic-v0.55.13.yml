@@ -252,8 +252,7 @@ jobs:
           OUT="$out" python3 -B - <<'PYCODE'
         import pathlib,os,json
         o=pathlib.Path(os.environ['OUT'])
-        (o/'STATUS315.json').write_text(json.dumps({'version':'0.55.13','status':'BLOCKED_OR_INCOMPLETE_BEFORE_RAW_CAPTURE','run_id':os.environ['GITHUB_RUN_ID'],'commit':os.environ['GITHUB_SHA'],'attempted_cases':0,'completed_cases':0,'official_dataset_rows':0,'G3_accepted':False,'F3_ready':False,'GO_FREEZE':False,'Congestion':None,'FutureCongestion':None},sort_keys=True)+'
-        ')
+        (o/'STATUS315.json').write_text(json.dumps({'version':'0.55.13','status':'BLOCKED_OR_INCOMPLETE_BEFORE_RAW_CAPTURE','run_id':os.environ['GITHUB_RUN_ID'],'commit':os.environ['GITHUB_SHA'],'attempted_cases':0,'completed_cases':0,'official_dataset_rows':0,'G3_accepted':False,'F3_ready':False,'GO_FREEZE':False,'Congestion':None,'FutureCongestion':None},sort_keys=True)+chr(10))
         PYCODE
         fi
     - uses: actions/upload-artifact@v4
