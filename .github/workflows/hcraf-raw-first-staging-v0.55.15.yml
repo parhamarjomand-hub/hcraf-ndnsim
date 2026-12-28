@@ -1,0 +1,271 @@
+name: HCRAF v0.55.15 raw-first staging aggregate only
+'on':
+  push:
+    branches:
+    - main
+    paths:
+    - .github/workflows/hcraf-raw-first-staging-v0.55.15.yml
+  workflow_dispatch: {}
+permissions:
+  actions: read
+  contents: read
+jobs:
+  staging_checks:
+    if: ${{ github.repository == 'parhamarjomand-hub/hcraf-ndnsim' && github.ref ==
+      'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Verify aggregate parent and synthetic schema controls only
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/hcraf317"
+        cd "$RUNNER_TEMP/hcraf317"
+        cat > verify317.py <<'PY317'
+        """Public aggregate and synthetic schema control only, no private replay."""
+        import argparse,copy,hashlib,io,json,os,pathlib,sqlite3,urllib.request,urllib.error,urllib.parse,zipfile
+        RUN=52271860263
+        ART=18040061883
+        COMMIT='c41a646af429117a129e17ad31a1347ceddda84c'
+        ARCHIVE='138266ab2cb70ce028d17fa67948f5d34a9840dc5b72a2f4b153b46c2e94ff01'
+        REPO='parhamarjomand-hub/hcraf-ndnsim'
+        def need(x,msg):
+         if not x:raise ValueError(msg)
+        def sha(b):return hashlib.sha256(b).hexdigest()
+        def same(x,y):return type(x) is type(y) and x==y
+        def exact(s,f):
+         need(set(s)==set(f) and all(same(s[k],v) for k,v in f.items()),'fixed aggregate mismatch')
+        def parent(blob):
+         need(sha(blob)==ARCHIVE,'parent ZIP digest')
+         with zipfile.ZipFile(io.BytesIO(blob)) as z:
+          need(len(z.namelist())==2 and set(z.namelist())=={'STATUS316.json','PUBLIC_AGGREGATE316.json'},'parent ZIP layout')
+          s=json.loads(z.read('STATUS316.json')); a=z.read('PUBLIC_AGGREGATE316.json')
+         need(s['status']=='PASS_AGGREGATE_AND_ENCRYPTED_PARENT_BINDING_ONLY' and s['github_parent_metadata_verified'] is True and s['aggregate_sha256']==sha(a),'parent scope and digest')
+         return s,json.loads(a)
+        def validate(s,p,a):
+         f={'version':'0.55.15','status':'PASS_ENGINEERING_STAGING_AND_TRAIN_REGISTRY_DRAFT_ONLY','parent_evidence_run_id':RUN,'source_run_id':p['source_run_id'],'source_commit':p['source_commit'],'source_artifact_sha256':p['source_artifact_sha256'],'native_invocations':0,'official_dataset_rows':0,'official_target_nonnull_rows':0,'training_eligible_rows':0,'official_label_release_authorized':False,'G3_accepted':False,'F3_ready':False,'GO_FREEZE':False,'NSGAIII_authorized':False,'heldout_release_authorized':False,'training_ready':False,'Congestion':None,'FutureCongestion':None,'sqlite_negative_tests_passed':14,'uniform_draw_witnesses':a['totals']['episodes'],'current_math_preview_positives':a['totals']['current_preview_positive'],'future_math_preview_positives':a['totals']['future_preview_positive']}
+         extra={'registry','table_counts','missing_candidate_fields','observed_outcomes'}
+         need(set(s)==set(f)|extra,'summary fields')
+         exact({k:s[k] for k in f},f)
+         t=a['totals']; exact(s['table_counts'],{'provenance':7,'source_files':t['raw_files'],'decisions':t['episodes'],'candidate_snapshots':t['candidate_rows'],'selected_episode_evidence':t['episodes'],'current_math_preview':t['current_area_matches'],'future_math_preview':t['future_area_matches']})
+         exact(s['observed_outcomes'],{k:sum(r['outcomes'][k] for r in a['case_rows']) for k in ('SUCCESS','NACK','TIMEOUT','CANCELLED')})
+         exact(s['missing_candidate_fields'],{'Goodput_bps':0,'SRTT_ms':59,'SuccessEstimate':59})
+         need(t['candidate_rows']==3*t['episodes'] and sum(s['observed_outcomes'].values())==t['episodes'],'coverage')
+         r=s['registry']
+         exact(r,{'planned_total':224,'split_counts':{'train':84,'validation':42,'test_id':42,'test_ood':56},'registry_split_rng_overlap':False,'train_blocks':12,'rows_per_block':7,'train_draft_rows':84,'train_locked_input_rows':0,'validation_heldout_plan_rows_exported':0,'heldout_outcomes_read':0,'collection_execution_authorized':False,'native_scale_admission_ready':False})
+         need(sum(r['split_counts'].values())==r['planned_total'] and r['train_blocks']*r['rows_per_block']==r['train_draft_rows']==r['split_counts']['train'],'registry arithmetic')
+         need(all(p[k] is False for k in ('G3_accepted','F3_ready','GO_FREEZE','training_ready')) and p['Congestion'] is p['FutureCongestion'] is None,'prior scientific locks')
+        def negatives(s,p,a,blob):
+         checks=[('official_dataset_rows',1),('training_eligible_rows',1),('Congestion',0),('FutureCongestion',1),('F3_ready',True),('G3_accepted',True),('source_run_id',0),('current_math_preview_positives',113),('observed_outcomes.SUCCESS',855),('registry.train_locked_input_rows',84),('registry.collection_execution_authorized',True),('registry.split_counts.train',85),('registry.heldout_outcomes_read',1),('table_counts.candidate_snapshots',2645)]
+         for path,value in checks:
+          x=copy.deepcopy(s); keys=path.split('.'); d=x
+          for k in keys[:-1]:d=d[k]
+          d[keys[-1]]=value
+          try:validate(x,p,a)
+          except ValueError:pass
+          else:raise ValueError('bad aggregate accepted: '+path)
+         try:parent(blob[:-1]+bytes([blob[-1]^1]))
+         except ValueError:pass
+         else:raise ValueError('altered parent accepted')
+         return len(checks)+1
+        def schema_tests(schema):
+         db=sqlite3.connect(':memory:');db.executescript(schema)
+         need(db.execute('PRAGMA foreign_keys').fetchone()==(1,),'FK disabled')
+         db.execute("INSERT INTO provenance VALUES('fixture',52245996469,? ,?,?,'test','test','engineering_not_train',0,0)",('0'*40,'0'*64,'0'*64))
+         db.execute("INSERT INTO decisions VALUES('fixture',1,'fixture-pit',1,1,1,11,1,'[11,12,13]',0,1,3,0)")
+         for face in (11,12,13): db.execute("INSERT INTO candidate_snapshots VALUES('fixture',1,?,1,NULL,NULL,0,NULL,1,0,0)",(face,))
+         db.execute("INSERT INTO selected_episode_evidence VALUES('fixture',1,11,'fixture-pit',2,2,3,3,'SUCCESS',1,1,NULL,NULL,NULL,NULL,0)")
+         db.execute("INSERT INTO current_math_preview VALUES('fixture',1,11,0,0,NULL)")
+         db.execute("INSERT INTO future_math_preview VALUES('fixture',1,'[1]','[0]',0,NULL)")
+         checks=["UPDATE provenance SET split='train'","UPDATE provenance SET scientific_acceptance=1","UPDATE provenance SET training_eligible=1","UPDATE decisions SET probability_den=2","UPDATE decisions SET face_generation_verified=1","UPDATE candidate_snapshots SET Congestion=0","UPDATE candidate_snapshots SET training_eligible=1","UPDATE selected_episode_evidence SET face_id=12","UPDATE selected_episode_evidence SET FutureSuccess=1","UPDATE selected_episode_evidence SET FutureDelay=1","UPDATE selected_episode_evidence SET FutureCongestion=1","UPDATE selected_episode_evidence SET FutureGoodput=1","UPDATE selected_episode_evidence SET training_eligible=1","UPDATE current_math_preview SET diagnostic_G=0","UPDATE future_math_preview SET diagnostic_Y_H=0","UPDATE selected_episode_evidence SET observed_outcome='TIMEOUT'"]
+         for q in checks:
+          try:db.execute(q)
+          except sqlite3.IntegrityError:pass
+          else:raise ValueError('schema accepted prohibited state')
+         need(db.execute('PRAGMA integrity_check').fetchone()==('ok',),'sqlite integrity')
+         need(not db.execute('PRAGMA foreign_key_check').fetchall(),'sqlite foreign keys')
+         db.close();return len(checks)
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+         def redirect_request(self,*args,**kw):return None
+        def api(path,token):
+         q=urllib.request.Request('https://api.github.com/repos/'+REPO+path,headers={'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'HCRAF317'})
+         with urllib.request.urlopen(q,timeout=45) as f:return json.load(f)
+        def download(token):
+         q=urllib.request.Request('https://api.github.com/repos/'+REPO+f'/actions/artifacts/{ART}/zip',headers={'Authorization':'Bearer '+token,'User-Agent':'HCRAF317','X-GitHub-Api-Version':'2022-11-28'})
+         try:
+          with urllib.request.build_opener(NoRedirect()).open(q,timeout=45) as f:
+           b=f.read(1000001);need(len(b)<=1000000,'size');return b
+         except urllib.error.HTTPError as e:
+          need(e.code in (301,302,303,307,308),'artifact unavailable');loc=e.headers.get('Location','')
+          u=urllib.parse.urlparse(loc);need(u.scheme=='https' and bool(u.hostname) and u.username is None and u.password is None,'artifact redirect')
+         try:
+          with urllib.request.urlopen(urllib.request.Request(loc,headers={'User-Agent':'HCRAF317'}),timeout=45) as f:b=f.read(1000001)
+         except Exception:raise RuntimeError('temporary artifact transfer failed') from None
+         need(len(b)<=1000000,'size');return b
+        def main():
+         cli=argparse.ArgumentParser()
+         for key in ('summary','schema','out'):cli.add_argument('--'+key,type=pathlib.Path,required=True)
+         cli.add_argument('--local-parent',type=pathlib.Path);v=cli.parse_args()
+         if v.local_parent:blob=v.local_parent.read_bytes();verified=False
+         else:
+          need(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')==REPO and os.environ.get('GITHUB_REF')=='refs/heads/main','GitHub main only')
+          token=os.environ['GH_TOKEN'];r=api(f'/actions/runs/{RUN}',token);need(r['id']==RUN and r['head_sha']==COMMIT and r['head_branch']=='main' and r['status']=='completed' and r['conclusion']=='success','parent run')
+          a=api(f'/actions/artifacts/{ART}',token);need(a['id']==ART and a['expired'] is False and a['digest']=='sha256:'+ARCHIVE and a['workflow_run']['id']==RUN and a['workflow_run']['head_sha']==COMMIT,'parent metadata')
+          blob=download(token);verified=True
+         b=v.summary.read_bytes();s=json.loads(b);p,a=parent(blob);validate(s,p,a);n=negatives(s,p,a,blob);m=schema_tests(v.schema.read_text())
+         r={'version':'0.55.15','status':'PASS_STAGING_AGGREGATE_AND_SCHEMA_CONTROLS_ONLY','parent_run_id':RUN,'parent_artifact_id':ART,'parent_artifact_sha256':ARCHIVE,'github_parent_metadata_verified':verified,'summary_sha256':sha(b),'aggregate_negative_tests_passed':n,'synthetic_schema_negative_tests_passed':m,'private_staging_replayed_in_github':False,'private_registry_read_in_github':False,'native_invocations':0,'official_dataset_rows':0,'training_ready':False,'G3_accepted':False,'F3_ready':False,'GO_FREEZE':False,'Congestion':None,'FutureCongestion':None}
+         v.out.mkdir(parents=True,exist_ok=True);(v.out/'STATUS317.json').write_text(json.dumps(r,sort_keys=True,indent=2)+'\n');(v.out/'PUBLIC_SUMMARY317.json').write_bytes(b);print(r['status'],n,m)
+        if __name__=='__main__':main()
+        PY317
+        cat > schema317.sql <<'SQL317'
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE provenance (
+         case_id TEXT PRIMARY KEY, source_run_id INTEGER NOT NULL CHECK(source_run_id=52245996469),
+         source_commit TEXT NOT NULL, candidate_elf_sha256 TEXT NOT NULL,
+         capture_manifest_sha256 TEXT NOT NULL, topology TEXT NOT NULL, regime TEXT NOT NULL,
+         split TEXT NOT NULL CHECK(split='engineering_not_train'),
+         scientific_acceptance INTEGER NOT NULL CHECK(scientific_acceptance=0),
+         training_eligible INTEGER NOT NULL CHECK(training_eligible=0)
+        );
+        CREATE TABLE source_files (
+         case_id TEXT NOT NULL REFERENCES provenance(case_id), name TEXT NOT NULL,
+         sha256 TEXT NOT NULL CHECK(length(sha256)=64), size_bytes INTEGER NOT NULL CHECK(size_bytes>=0),
+         PRIMARY KEY(case_id,name)
+        );
+        CREATE TABLE decisions (
+         case_id TEXT NOT NULL REFERENCES provenance(case_id), decision_id INTEGER NOT NULL,
+         observed_pit_instance_id TEXT NOT NULL, node INTEGER NOT NULL CHECK(node=1),
+         decision_time_ns INTEGER NOT NULL, pre_tx_event_cut INTEGER NOT NULL,
+         selected_face INTEGER NOT NULL, selection_stream INTEGER NOT NULL,
+         eligible_faces_json TEXT NOT NULL, selected_index INTEGER NOT NULL,
+         probability_num INTEGER NOT NULL CHECK(probability_num=1),
+         probability_den INTEGER NOT NULL CHECK(probability_den=3),
+         face_generation_verified INTEGER NOT NULL CHECK(face_generation_verified=0),
+         PRIMARY KEY(case_id,decision_id),
+         UNIQUE(case_id,decision_id,selected_face),
+         UNIQUE(case_id,decision_id,observed_pit_instance_id)
+        );
+        CREATE TABLE candidate_snapshots (
+         case_id TEXT NOT NULL, decision_id INTEGER NOT NULL, face_id INTEGER NOT NULL,
+         RoutingCost INTEGER NOT NULL CHECK(RoutingCost>=0),
+         SRTT_ms REAL CHECK(SRTT_ms IS NULL OR SRTT_ms>=0),
+         SuccessEstimate REAL CHECK(SuccessEstimate IS NULL OR SuccessEstimate BETWEEN 0 AND 1),
+         Goodput_bps REAL CHECK(Goodput_bps IS NULL OR Goodput_bps>=0),
+         Congestion INTEGER CHECK(Congestion IS NULL),
+         local_queue_id INTEGER NOT NULL, state_last_terminal_seq INTEGER NOT NULL,
+         training_eligible INTEGER NOT NULL CHECK(training_eligible=0),
+         PRIMARY KEY(case_id,decision_id,face_id),
+         FOREIGN KEY(case_id,decision_id) REFERENCES decisions(case_id,decision_id)
+        );
+        CREATE TABLE selected_episode_evidence (
+         case_id TEXT NOT NULL, decision_id INTEGER NOT NULL, face_id INTEGER NOT NULL,
+         observed_pit_instance_id TEXT NOT NULL, first_tx_time_ns INTEGER NOT NULL,
+         first_tx_event_seq INTEGER NOT NULL, terminal_time_ns INTEGER NOT NULL,
+         terminal_event_seq INTEGER NOT NULL, observed_outcome TEXT NOT NULL CHECK(observed_outcome IN ('SUCCESS','NACK','TIMEOUT','CANCELLED')),
+         observed_success_delay_ns INTEGER, observed_payload_bytes INTEGER,
+         FutureSuccess INTEGER CHECK(FutureSuccess IS NULL),
+         FutureDelay REAL CHECK(FutureDelay IS NULL),
+         FutureCongestion INTEGER CHECK(FutureCongestion IS NULL),
+         FutureGoodput REAL CHECK(FutureGoodput IS NULL),
+         training_eligible INTEGER NOT NULL CHECK(training_eligible=0),
+         CHECK(first_tx_time_ns<=terminal_time_ns AND first_tx_event_seq<terminal_event_seq),
+         CHECK((observed_outcome='SUCCESS' AND observed_success_delay_ns IS NOT NULL AND observed_success_delay_ns>=0 AND observed_payload_bytes IS NOT NULL AND observed_payload_bytes>=0) OR (observed_outcome<>'SUCCESS' AND observed_success_delay_ns IS NULL AND observed_payload_bytes IS NULL)),
+         PRIMARY KEY(case_id,decision_id),
+         FOREIGN KEY(case_id,decision_id,face_id) REFERENCES decisions(case_id,decision_id,selected_face),
+         FOREIGN KEY(case_id,decision_id,face_id) REFERENCES candidate_snapshots(case_id,decision_id,face_id),
+         FOREIGN KEY(case_id,decision_id,observed_pit_instance_id) REFERENCES decisions(case_id,decision_id,observed_pit_instance_id)
+        );
+        CREATE TABLE current_math_preview (
+         case_id TEXT NOT NULL, decision_id INTEGER NOT NULL, face_id INTEGER NOT NULL,
+         queue_area_packets_ns INTEGER NOT NULL CHECK(queue_area_packets_ns BETWEEN 0 AND 2400000000),
+         unvalidated_G_math_preview INTEGER NOT NULL CHECK(unvalidated_G_math_preview IN (0,1)),
+         diagnostic_G INTEGER CHECK(diagnostic_G IS NULL),
+         CHECK(unvalidated_G_math_preview=(4*queue_area_packets_ns>=2400000000)),
+         PRIMARY KEY(case_id,decision_id,face_id),
+         FOREIGN KEY(case_id,decision_id,face_id) REFERENCES candidate_snapshots(case_id,decision_id,face_id)
+        );
+        CREATE TABLE future_math_preview (
+         case_id TEXT NOT NULL, decision_id INTEGER NOT NULL, queue_ids_json TEXT NOT NULL,
+         queue_areas_packets_ns_json TEXT NOT NULL,
+         unvalidated_Y_H_math_preview INTEGER NOT NULL CHECK(unvalidated_Y_H_math_preview IN (0,1)),
+         diagnostic_Y_H INTEGER CHECK(diagnostic_Y_H IS NULL),
+         PRIMARY KEY(case_id,decision_id),
+         FOREIGN KEY(case_id,decision_id) REFERENCES selected_episode_evidence(case_id,decision_id)
+        );
+        SQL317
+        cat > PUBLIC_SUMMARY317.json <<'JSON317'
+        {
+          "Congestion": null,
+          "F3_ready": false,
+          "FutureCongestion": null,
+          "G3_accepted": false,
+          "GO_FREEZE": false,
+          "NSGAIII_authorized": false,
+          "current_math_preview_positives": 112,
+          "future_math_preview_positives": 81,
+          "heldout_release_authorized": false,
+          "missing_candidate_fields": {
+            "Goodput_bps": 0,
+            "SRTT_ms": 59,
+            "SuccessEstimate": 59
+          },
+          "native_invocations": 0,
+          "observed_outcomes": {
+            "CANCELLED": 0,
+            "NACK": 0,
+            "SUCCESS": 854,
+            "TIMEOUT": 28
+          },
+          "official_dataset_rows": 0,
+          "official_label_release_authorized": false,
+          "official_target_nonnull_rows": 0,
+          "parent_evidence_run_id": 52271860263,
+          "registry": {
+            "collection_execution_authorized": false,
+            "heldout_outcomes_read": 0,
+            "native_scale_admission_ready": false,
+            "planned_total": 224,
+            "registry_split_rng_overlap": false,
+            "rows_per_block": 7,
+            "split_counts": {
+              "test_id": 42,
+              "test_ood": 56,
+              "train": 84,
+              "validation": 42
+            },
+            "train_blocks": 12,
+            "train_draft_rows": 84,
+            "train_locked_input_rows": 0,
+            "validation_heldout_plan_rows_exported": 0
+          },
+          "source_artifact_sha256": "59eb4923cca753913ed73e432e676b90a6c6c83eded9e65f0a3d997a6f000dac",
+          "source_commit": "4b30cd2265de9cd29f942ab99ee6a4adc52ba28b",
+          "source_run_id": 52245996469,
+          "sqlite_negative_tests_passed": 14,
+          "status": "PASS_ENGINEERING_STAGING_AND_TRAIN_REGISTRY_DRAFT_ONLY",
+          "table_counts": {
+            "candidate_snapshots": 2646,
+            "current_math_preview": 2646,
+            "decisions": 882,
+            "future_math_preview": 882,
+            "provenance": 7,
+            "selected_episode_evidence": 882,
+            "source_files": 448
+          },
+          "training_eligible_rows": 0,
+          "training_ready": false,
+          "uniform_draw_witnesses": 882,
+          "version": "0.55.15"
+        }
+        JSON317
+        python3 -B verify317.py --summary PUBLIC_SUMMARY317.json --schema schema317.sql --out result
+    - name: Upload public status and aggregate only
+      uses: actions/upload-artifact@v4
+      with:
+        name: hcraf-staging-aggregate-v05515-${{ github.run_id }}
+        path: ${{ runner.temp }}/hcraf317/result
+        if-no-files-found: error
+        retention-days: 7
