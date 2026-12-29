@@ -1,0 +1,59 @@
+--- a/scratch/hcraf-runtime121.cc
++++ b/scratch/hcraf-runtime121.cc
+@@ -77,6 +77,17 @@
+ }
+ 
+ static void need(bool x,const char* m){if(!x)throw std::runtime_error(m);}
++// G3 prospective provider observation; independent from historical witness sequence.
++static void recordBinding340(const char* phase,U t,unsigned node,unsigned port,U face,U faceGeneration,
++ const void* fp,const void* dp,const void* cp,const void* qp,U cap,U owner,U generation){
++ need(fp&&dp&&cp&&qp&&owner&&generation&&cap==32,"V340_BINDING_FIELDS");
++ need(std::fprintf(stderr,"V340_BINDING,%s,%llu,%u,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
++  phase,static_cast<unsigned long long>(t),node,port,static_cast<unsigned long long>(face),
++  static_cast<unsigned long long>(faceGeneration),static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(fp)),
++  static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(dp)),static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(cp)),
++  static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(qp)),static_cast<unsigned long long>(cap),
++  static_cast<unsigned long long>(owner),static_cast<unsigned long long>(generation))>0,"V340_BINDING_WRITE");
++}
+ static std::string name(unsigned i){return "/hcraf/pilot/"+std::to_string(i);}
+ namespace ns3 {
+ class P12R66ProbeApp:public ns3::ndn::App {
+@@ -288,6 +299,9 @@
+     if(current){auto digest=packetDigest172(*current);std::fprintf(stderr,"V172_TX_PACKET\t%u\t%u\t%llu\t%u\t%s\n",n,d,static_cast<unsigned long long>(current->GetUid()),current->GetSize(),digest.c_str());}
+     need(count==q->GetNPackets()&&bytes==q->GetNBytes(),"V171_QUEUE_COUNT");
+    }
++   if(phase=="WARMUP_END"){
++    recordBinding340("END",now(),n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),x->HcrafQueueOwner337(),x->HcrafQueueGeneration337());
++   }
+    // Existing Native FaceTable generation, not a local pointer ordinal.
+    if(phase=="BEGIN"||phase=="END")recordFace329(n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),phase=="BEGIN"?0U:2U);
+    *maps<<phase<<','<<now()<<','<<n<<','<<p->GetNode()->GetId()<<','<<x->GetIfIndex()<<','<<p->GetIfIndex()<<','<<f->getId()<<','<<reinterpret_cast<std::uintptr_t>(f.get())<<','<<static_cast<unsigned>(f->getState())<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(x))<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(p))<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(c))<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(q))<<','<<q->GetMaxSize().GetValue()<<','<<actualRate(x)<<','<<actualDelay(x)<<','<<x->GetMtu()<<','<<x->IsLinkUp()<<'\n';
+@@ -347,15 +361,15 @@
+  public:
+  static constexpr U H=75000000ULL, LIMIT=8192;
+  explicit QueueHistory65(Ptr<PointToPointNetDevice> d):dev(d){auto q=dev->GetQueue();need(bool(q)&&q->GetMaxSize().GetValue()==32,"G_QUEUE_CAPACITY");occupancy=q->GetNPackets();need(occupancy==0&&now()==0&&tracker.init(0,0,occupancy),"G_INITIAL");}
+- void Attach213(){need(!attachAttempted213,"V213_HISTORY_REATTACH");attachAttempted213=true;auto q=dev->GetQueue();need(bool(q)&&now()==0&&q->GetNPackets()==occupancy,"V213_HISTORY_ATTACH_STATE");traces194.bind("G_HOOK",q,"PacketsInQueue",MakeCallback(&QueueHistory65::change,this));}
++ void Attach213(){need(!attachAttempted213,"V213_HISTORY_REATTACH");attachAttempted213=true;auto q=dev->GetQueue();need(bool(q)&&now()==0&&q->GetNPackets()==occupancy,"V213_HISTORY_ATTACH_STATE");need(queueFence340.attach(dev->HcrafQueueOwner337(),dev->HcrafQueueGeneration337()),"V340_G_BIND");traces194.bind("G_HOOK",q,"PacketsInQueue",MakeCallback(&QueueHistory65::change,this));}
+  ~QueueHistory65()=default;
+- void Detach196(){traces194.finish();}
+- void change(uint32_t old,uint32_t q){need(old==occupancy&&q<=32,"G_CHANGE");need(tracker.update(now(),++seq,q),"G_INVALID_UPDATE");occupancy=q;}
+- U area(U t,U& ops){need(dev->GetQueue()->GetNPackets()==occupancy,"G_QUEUE_STATE_MISMATCH");auto a=tracker.area(t,++seq);need(bool(a),"G_INVALID_QUERY");ops=tracker.last_scan;return static_cast<U>(*a);}
++ void Detach196(){check340();traces194.finish();}
++ void change(uint32_t old,uint32_t q){check340();need(old==occupancy&&q<=32,"G_CHANGE");need(tracker.update(now(),++seq,q),"G_INVALID_UPDATE");occupancy=q;}
++ U area(U t,U& ops){check340();need(dev->GetQueue()->GetNPackets()==occupancy,"G_QUEUE_STATE_MISMATCH");auto a=tracker.area(t,++seq);need(bool(a),"G_INVALID_QUERY");ops=tracker.last_scan;return static_cast<U>(*a);}
+  size_t retained()const{return tracker.retained();}
+  U updates()const{return tracker.updates;} U peak()const{return tracker.peak;}
+  U queries()const{return tracker.queries;} U evictions()const{return tracker.evictions;}
+- private: Ptr<PointToPointNetDevice> dev; LocalG<> tracker; U seq=0; unsigned occupancy=0;bool attachAttempted213=false;hcraf194::TraceGuard traces194;
++ private: void check340()const{need(queueFence340.matches(dev->HcrafQueueOwner337(),dev->HcrafQueueGeneration337()),"V340_G_GENERATION_DRIFT");} hcraf337::BindingFence queueFence340; Ptr<PointToPointNetDevice> dev; LocalG<> tracker; U seq=0; unsigned occupancy=0;bool attachAttempted213=false;hcraf194::TraceGuard traces194;
+ };
+ namespace hcraf144 {
+ static U ptr(const void* p){return reinterpret_cast<std::uintptr_t>(p);}
+@@ -640,6 +654,7 @@
+  cfg<<key<<','<<n<<','<<p->GetNode()->GetId()<<','<<actualRate(x)<<','<<actualDelay(x)<<",32,"<<f->getId()<<'\n';
+  monitors.emplace_back(new QueueWitness(x,key,qa,qb));
+  monitors.back()->Attach();
++ if(!active313)recordBinding340("START",now(),n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),x->HcrafQueueOwner337(),x->HcrafQueueGeneration337());
+  wireHooks194.bind(std::to_string(key)+"/MAC_TX_HOOK",x,"MacTx",MakeBoundCallback(&phy,&mac,key,std::string("MAC")));
+  wireHooks194.bind(std::to_string(key)+"/TX_HOOK",x,"PhyTxBegin",MakeBoundCallback(&phy,&wire,key,std::string("TX")));
+  wireHooks194.bind(std::to_string(key)+"/RX_HOOK",p,"PhyRxEnd",MakeBoundCallback(&phy,&wire,key,std::string("RX")));
