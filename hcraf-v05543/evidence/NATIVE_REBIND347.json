@@ -1,0 +1,52 @@
+{
+  "F3_ready": false,
+  "G3_accepted": false,
+  "GO_FREEZE": false,
+  "artifact_sha256": "f098c522a3d32696ac79e35f8ddf0ee06fbc13717e8c211b84b3037ee68bea75",
+  "dnl_compiled_source_hashes": {
+    "src/ndnSIM/NFD/daemon/table/dead-nonce-list.cpp": "bf1049222bfe6ab31928bd2707dc32d1fbc314489ac64c1a22cc61689d19be90",
+    "src/ndnSIM/NFD/daemon/table/dead-nonce-list.hpp": "ff1661eb4741194698921e758a902334726927560ed4d467dc71447b1f5438bc"
+  },
+  "dnl_cpp_byte_match": true,
+  "dnl_header_independent_review_complete": false,
+  "domains": {
+    "boundary": "OPEN",
+    "clock": "OPEN",
+    "cs": "OPEN",
+    "dnl": "OPEN",
+    "face": "OPEN",
+    "fib": "OPEN",
+    "fib_child": "OPEN",
+    "management": "OPEN",
+    "ns3_rng": "OPEN",
+    "observer": "OPEN",
+    "pending": "OPEN",
+    "pit": "OPEN",
+    "rib": "OPEN",
+    "rng": "OPEN",
+    "scheduler": "OPEN"
+  },
+  "native_runs_in_this_version": 0,
+  "official_dataset_rows": 0,
+  "provider_library_inventory_sha256": "ecfd1a3642a6a3469184188278c80ec3cd87d0b7531a2fbcea6023eae3493bd6",
+  "retry_path_verified": false,
+  "source_inventory_sha256": "80362fc09f4575ede5be13b1b361c97435c45d40a96c7c457b9dc824db526c08",
+  "verified_native_fixtures": {
+    "hcraf-dnl-collision290": {
+      "native_collision_verified": true
+    },
+    "hcraf-dnl-fixture279": {
+      "clock_witnesses": 3
+    },
+    "hcraf-ns3-owner300": {
+      "native_error_rng_decisions_joined": 128
+    },
+    "hcraf-rib-fib-fixture281": {
+      "normal_rib_fib_and_timer_verified": true
+    },
+    "hcraf-security-scope300": {
+      "native_security_fixture_cases": 9
+    }
+  },
+  "version": "0.55.42"
+}

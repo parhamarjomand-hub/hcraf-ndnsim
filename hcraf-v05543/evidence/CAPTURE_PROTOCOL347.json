@@ -1,0 +1,56 @@
+{
+  "F3_ready": false,
+  "FutureCongestion_required": true,
+  "G3_accepted": false,
+  "GO_FREEZE": false,
+  "after_capture": [
+    "independent verification of all 15 domains for each of 15 pairs",
+    "UNKNOWN or DIFFERENT never qualifies for acceptance",
+    "only evidence-backed inactive paths and reviewed exact DNL expiry exceptions",
+    "reviewed scientific release required before Engineering7 / F3 / official dataset"
+  ],
+  "all_five_features": [
+    "RoutingCost",
+    "SRTT",
+    "Congestion",
+    "SuccessEstimate",
+    "Goodput"
+  ],
+  "background_sends": 0,
+  "before_next_row": [
+    "native exit/containment/terminal and exact output inventory",
+    "encrypted durable capture and hash readback",
+    "native Queue lifecycle and boundary/zero study checks",
+    "same candidate and staged provider bytes unchanged"
+  ],
+  "budget_minutes": 150,
+  "candidate_runtime_sha256": "d7a2b23c4595b17b3aede92d39b68534a55e7752b8ba6ab1600d07ab6f672861",
+  "case_timeout_seconds": 120,
+  "ciphertext_only_public": true,
+  "execution_authorization": false,
+  "grace_seconds": 10,
+  "native_evidence_sha256": "3e337241c0f33ec37356d786c9592ff52acce60396196586a766656d7d99e347",
+  "no_retry": true,
+  "official_dataset_rows": 0,
+  "pairs": 15,
+  "plan_sha256": "d8a92d8405707fe1ae73d17064c575218c886775dae256bcc2aae5022e34f857",
+  "previous_scientific_scope_sha256": "83bce2d636e1ec118f81029bd6b4e3a0b8cc64dd6d0c919215048d91f0ead402",
+  "protected_environment": "hcraf-v251-warmup",
+  "research_sends": 0,
+  "reuse_v41_fixtures": "same exact relevant source and provider scope only; if binary drift, retain as earlier witness, not same-build evidence; never infer equivalence",
+  "rows": 30,
+  "same_session_ABI_required": true,
+  "scope": "G3_FROZEN_15_PAIRS_30_WARMUP_ENCRYPTED_CAPTURE_ONLY",
+  "secretless_signed_permit": true,
+  "stop_on": [
+    "any executable/containment/ABI/structural/recording/encryption failure",
+    "budget or disk reserve exhaustion",
+    "any input or source or staged binary drift",
+    "failed encryption recovery prerequisite"
+  ],
+  "three_fresh_exact_release_reviews_required": true,
+  "user_selected_capture_first": true,
+  "verified_decryption_recovery_required": true,
+  "version": "0.55.42",
+  "warmup_stop_ns": 900000000
+}
