@@ -1,0 +1,25 @@
+--- a/scratch/hcraf-runtime121.cc
++++ b/scratch/hcraf-runtime121.cc
+@@ -876,7 +876,18 @@
+  });
+ }
+ 
+-int main(int, char**){
+- std::fputs("V329_COMPILE_ONLY_NO_RUN\n",stderr);
+- return 86;
+-}
++int main(int argc,char** argv){
++ // Proposed G3 Warmup-only entry. Host admission must be independently reviewed.
++ // No Engineering7/Train84/input-check entry is exposed.
++ if(argc==2&&argv&&argv[1]&&std::string(argv[1])=="--compileContract"){
++  std::cout<<"WARMUP173_BUILD_DRAFT_NO_RUN"<<std::endl;return 0;
++ }
++ const unsigned row246=lockedWarmupRow224(argc,argv);
++ if(!row246||!hcraf246::consumeHostFence(row246)){
++  std::cerr<<"WARMUP173_SIMULATION_NOT_AUTHORIZED"<<std::endl;return 86;
++ }
++ hostFence246=true;
++ const int rc246=nativeWarmupEntrypoint232(argc,argv);
++ hostFence246=false;dispatch123=false;
++ return rc246;
++}

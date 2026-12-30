@@ -1,0 +1,72 @@
+--- a/src/ndnSIM/ndn-cxx/ndn-cxx/mgmt/dispatcher.cpp
++++ b/src/ndnSIM/ndn-cxx/ndn-cxx/mgmt/dispatcher.cpp
+@@ -24,11 +24,43 @@
+ #include "ndn-cxx/mgmt/dispatcher.hpp"
+ #include "ndn-cxx/lp/tags.hpp"
+ #include "ndn-cxx/util/logger.hpp"
++#include "ndn-cxx/mgmt/nfd/control-parameters.hpp"
++#include <stdexcept>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <unistd.h>
+ 
+ NDN_LOG_INIT(ndn.mgmt.Dispatcher);
+ 
+ namespace ndn {
+ namespace mgmt {
++
++// PROPOSED HCRAF358: only the fixed isolated fixture may arm this process-local hook.
++// Armed only by the isolated fixture, one exact validated REMOVE request is
++// silently withheld before handler invocation. No response or timeout fabricated.
++namespace {
++unsigned hcraf291State=0; // 0=unarmed, 1=armed, 2=drop observed, 3=retry passed
++uint64_t hcraf291Face=0;
++}
++void hcrafArmRemoveTimeout291(uint64_t face)
++{
++  const char* permit358=std::getenv("HCRAF358_RETRY_FIXTURE");
++  char exe358[4096];
++  const auto size358=::readlink("/proc/self/exe",exe358,sizeof(exe358)-1);
++  if (!permit358 || std::strcmp(permit358,"isolated_retry_only")!=0 ||
++      size358<=0 || size358>=static_cast<ssize_t>(sizeof(exe358)-1))
++    throw std::runtime_error("HCRAF358_FAULT_SCOPE");
++  exe358[size358]='\0';
++  if (std::strcmp(exe358,"/repo/episode_sources/ns-3/build/scratch/hcraf-rib-remove-retry291")!=0)
++    throw std::runtime_error("HCRAF358_FAULT_EXE");
++  if (hcraf291State!=0 || face==0) throw std::runtime_error("HCRAF291_ARM");
++  std::fprintf(stderr,"V358_FAULT_ARM\n");
++  hcraf291Face=face;
++  hcraf291State=1;
++}
++unsigned hcrafRemoveTimeoutState291() { return hcraf291State; }
+ 
+ Authorization
+ makeAcceptAllAuthorization()
+@@ -213,6 +245,25 @@
+                                                     const ControlCommandHandler& handler)
+ {
+   if (validateParams(*parameters)) {
++    if (hcraf291State!=0 &&
++        Name("/localhost/nfd/fib/remove-nexthop").isPrefixOf(interest.getName())) {
++      const auto* p291=dynamic_cast<const ndn::nfd::ControlParameters*>(parameters.get());
++      if (p291 && p291->getName()==Name("/hcraf-retry291/remove") &&
++          p291->getFaceId()==hcraf291Face) {
++        const auto uri291=hcraf160::text(interest.getName().toUri());
++        const auto nonce291=hcraf160::nonce(interest);
++        if (hcraf291State==1 || hcraf291State==2) {
++          const bool drop291=(hcraf291State==1);
++          ++hcraf291State;
++          std::fprintf(stderr,"V291_FAULT\t%s\t%p\t%llu\t%s\t%s\t%lld\n",
++            drop291?"DROP":"PASS",static_cast<const void*>(this),
++            static_cast<unsigned long long>(hcraf291Face),uri291.c_str(),nonce291.c_str(),
++            static_cast<long long>(interest.getInterestLifetime().count()));
++          if (drop291) return;
++        }
++        else throw std::runtime_error("HCRAF291_EXCESS_MATCH");
++      }
++    }
+     hcraf160::interest("HANDLER", this, interest);
+     hcraf275::record("COMMAND_VALIDATED_HANDLER", this, interest, "-");
+     handler(prefix, interest, *parameters,
