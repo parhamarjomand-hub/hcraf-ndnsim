@@ -1,0 +1,37 @@
+{
+  "G3_dossier_sha256": "490ee3fd6eee623b601f440f5d51b3063e42b6347f8fb2a892eb3f8318cbd972",
+  "blocks": 12,
+  "budget_minutes": 360,
+  "build_capture_reserve_seconds": 16980,
+  "encryption_timeout_seconds": 45,
+  "grace_seconds": 10,
+  "input_probe_policy": {
+    "all_84_before_any_simulation": true,
+    "failed_probe_output": "bounded exact bytes/base64 with SHA256 and containment receipt, only in encrypted diagnostic on failure",
+    "same_elf_same_loader": true,
+    "stderr": "exactly one V252 ObjectBase::DoSet startup line; zero, duplicated, malformed, or additional lines rejected",
+    "stdout_exact": true
+  },
+  "no_retry": true,
+  "no_secrets_new": true,
+  "no_warmup_repetition": true,
+  "note": "Capture only, not scientific acceptance. Budget upper bound, not guaranteed completion. Independent prospective G/Y applicability and remaining G3 evidence must be resolved before official release.",
+  "per_case_reserve_seconds": 195,
+  "per_case_timeout_seconds": 120,
+  "plan_sha256": "7cd2dd58f16fe69139747f462cb6258ecdea1808ce3878c0b9a0078a6b2386e0",
+  "previous_failed_run": 52918413377,
+  "requires_fresh_three_independent_reviews": true,
+  "rows": 84,
+  "scientific_locks": {
+    "Congestion": null,
+    "F3_ready": false,
+    "FutureCongestion": null,
+    "G3_accepted": false,
+    "GO_FREEZE": false,
+    "heldout_release_authorized": false,
+    "official_dataset_rows": 0,
+    "training_ready": false
+  },
+  "scope": "TRAIN84_ACTIVE_RAW_QUARANTINE_ONLY_V05560",
+  "version": "0.55.60"
+}
