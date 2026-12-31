@@ -1,0 +1,72 @@
+{
+  "F3_ready": false,
+  "FutureCongestion_required": true,
+  "G3_accepted": false,
+  "GO_FREEZE": false,
+  "after_capture": [
+    "independent verification of all 15 domains for each of 15 pairs",
+    "UNKNOWN or DIFFERENT never qualifies for acceptance",
+    "only evidence-backed inactive paths and reviewed exact DNL expiry exceptions",
+    "reviewed scientific release required before Engineering7 / F3 / official dataset"
+  ],
+  "all_five_features": [
+    "RoutingCost",
+    "SRTT",
+    "Congestion",
+    "SuccessEstimate",
+    "Goodput"
+  ],
+  "background_sends": 0,
+  "before_next_row": [
+    "native exit/containment/terminal and exact output inventory",
+    "encrypted durable capture and hash readback",
+    "native Queue lifecycle and boundary/zero study checks",
+    "same candidate and staged provider bytes unchanged"
+  ],
+  "budget_minutes": 150,
+  "candidate_runtime_sha256": "d7a2b23c4595b17b3aede92d39b68534a55e7752b8ba6ab1600d07ab6f672861",
+  "case_timeout_seconds": 120,
+  "ciphertext_only_public": true,
+  "cs_use_metadata_sentinel": [
+    "-1",
+    "-1"
+  ],
+  "execution_authorization": false,
+  "failure_fixture_trace_ciphertext_only": true,
+  "fixture_budget_check_isolated_interpreter": true,
+  "fixture_raw_encrypted_only": true,
+  "fixture_source_delta_review_required": true,
+  "grace_seconds": 10,
+  "native_evidence_sha256": "3e337241c0f33ec37356d786c9592ff52acce60396196586a766656d7d99e347",
+  "native_fixtures_before_warmup": true,
+  "no_retry": true,
+  "official_dataset_rows": 0,
+  "pairs": 15,
+  "plan_sha256": "d8a92d8405707fe1ae73d17064c575218c886775dae256bcc2aae5022e34f857",
+  "previous_scientific_scope_sha256": "83bce2d636e1ec118f81029bd6b4e3a0b8cc64dd6d0c919215048d91f0ead402",
+  "prospective_contract357_sha256": "9969f51d2a573696d240ee4fd01acd5d3a0c76c6150febb4e8e5ad5ce8c13ad7",
+  "protected_environment": "hcraf-v251-warmup",
+  "repair_of_run": 52833440689,
+  "repair_scope": "Correct strict CS USE sentinel expectation using pinned v205 native logging schema; preserve same-build and scientific locks; retain encrypted last fixture trace on incomplete build stage",
+  "research_sends": 0,
+  "retry_hook_fixture_only": true,
+  "reuse_v41_fixtures": "same exact relevant source and provider scope only; if binary drift, retain as earlier witness, not same-build evidence; never infer equivalence",
+  "rows": 30,
+  "same_build_fixture_count": 8,
+  "same_session_ABI_required": true,
+  "scientific_acceptance": false,
+  "scope": "G3_SAME_BUILD_8_FIXTURES_15_PAIRS_30_WARMUP_ENCRYPTED_ONLY",
+  "secretless_signed_permit": true,
+  "stop_on": [
+    "any executable/containment/ABI/structural/recording/encryption failure",
+    "budget or disk reserve exhaustion",
+    "any input or source or staged binary drift",
+    "failed encryption recovery prerequisite"
+  ],
+  "study_fault_marker_forbidden": true,
+  "three_fresh_exact_release_reviews_required": true,
+  "user_selected_capture_first": true,
+  "verified_decryption_recovery_required": true,
+  "version": "0.55.55",
+  "warmup_stop_ns": 900000000
+}

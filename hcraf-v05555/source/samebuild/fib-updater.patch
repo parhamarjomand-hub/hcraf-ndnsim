@@ -1,0 +1,20 @@
+--- a/src/ndnSIM/NFD/daemon/rib/fib-updater.cpp
++++ b/src/ndnSIM/NFD/daemon/rib/fib-updater.cpp
+@@ -314,7 +314,16 @@
+                 " (code: " << code << ", error: " << response.getText() << ")");
+ 
+   if (code == ndn::nfd::Controller::ERROR_TIMEOUT && nTimeouts < MAX_NUM_TIMEOUTS) {
+-    sendAddNextHopUpdate(update, onSuccess, onFailure, ++nTimeouts);
++    // A timeout must retry the original operation, including REMOVE.
++    if (update.action == FibUpdate::ADD_NEXTHOP) {
++      sendAddNextHopUpdate(update, onSuccess, onFailure, nTimeouts + 1);
++    }
++    else if (update.action == FibUpdate::REMOVE_NEXTHOP) {
++      sendRemoveNextHopUpdate(update, onSuccess, onFailure, nTimeouts + 1);
++    }
++    else {
++      NDN_THROW(Error("Unknown FIB update action on timeout"));
++    }
+   }
+   else if (code == ERROR_FACE_NOT_FOUND) {
+     if (update.faceId == m_batchFaceId) {
