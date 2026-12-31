@@ -1,0 +1,9 @@
+{
+  "G3_accepted": false,
+  "base_runtime_sha256": "d7a2b23c4595b17b3aede92d39b68534a55e7752b8ba6ab1600d07ab6f672861",
+  "candidate_compiled": false,
+  "candidate_runtime_sha256": "1c2d391e52517cb85bc6f3e341bbda70b83d14e4978d833463159d67bb6c7396",
+  "full_path_continuity_proven": false,
+  "prior_run": 52897749688,
+  "same_build_provider_source_preserved": true
+}

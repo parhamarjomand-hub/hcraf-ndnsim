@@ -1,0 +1,193 @@
+--- a/scratch/hcraf-runtime121.cc
++++ b/scratch/hcraf-runtime121.cc
+@@ -20,6 +20,7 @@
+ #include "lifetime329.hpp"
+ #include "queue-binding337.hpp"
+ #include "hcraf-engineering-terminal313.hpp"
++#include "hcraf-train-terminal366.hpp"
+ #include "hcraf-host-fence246.hpp"
+ #include "pre_epoch159.hpp"
+ #include "selection144.hpp"
+@@ -88,6 +89,16 @@
+   static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(qp)),static_cast<unsigned long long>(cap),
+   static_cast<unsigned long long>(owner),static_cast<unsigned long long>(generation))>0,"V340_BINDING_WRITE");
+ }
++static void recordActiveBinding366(const char* phase,U decision,U t,unsigned node,unsigned port,U face,U faceGeneration,
++ const void* fp,const void* dp,const void* cp,const void* qp,U cap,U owner,U generation){
++ need(fp&&dp&&cp&&qp&&owner&&generation&&cap==32,"V366_BINDING_FIELDS");
++ need(std::fprintf(stderr,"V366_ACTIVE_BINDING,%s,%llu,%llu,%u,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
++  phase,static_cast<unsigned long long>(decision),static_cast<unsigned long long>(t),node,port,static_cast<unsigned long long>(face),
++  static_cast<unsigned long long>(faceGeneration),static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(fp)),
++  static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(dp)),static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(cp)),
++  static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(qp)),static_cast<unsigned long long>(cap),
++  static_cast<unsigned long long>(owner),static_cast<unsigned long long>(generation))>0,"V366_BINDING_WRITE");
++}
+ static std::string name(unsigned i){return "/hcraf/pilot/"+std::to_string(i);}
+ namespace ns3 {
+ class P12R66ProbeApp:public ns3::ndn::App {
+@@ -149,6 +160,11 @@
+ static U witnessSeq=0;
+ static uint64_t mutationCount196=0;
+ static hcraf196::Boundary boundary196;
++static void activeCut367(const char* phase,U decision){
++ need(std::fprintf(stderr,"V367_CUT,%s,%llu,%llu,%llu,%llu\n",phase,
++  static_cast<unsigned long long>(decision),static_cast<unsigned long long>(now()),
++  static_cast<unsigned long long>(mutationCount196),static_cast<unsigned long long>(witnessSeq))>0,"V367_CUT_WRITE");
++}
+ // The observer is connected before StackHelper and disconnected after the final snapshot.
+ // Mutation attempts are logged without changing the historical function's semantics.
+ static std::ofstream* mutation121=nullptr;
+@@ -182,7 +198,7 @@
+   need(owners.emplace(n,PeekPointer(l)).second,"V197_L3_DUPLICATE");}
+  return owners;
+ }
+-static void epochSnapshot121(NodeContainer nodes,std::ofstream* snap,std::ofstream* maps,std::ofstream* marks,std::string phase){
++static void epochSnapshot121(NodeContainer nodes,std::ofstream* snap,std::ofstream* maps,std::ofstream* marks,std::string phase,bool train366=false){
+  if(phase=="WARMUP_END"){
+   boundary196.beginSnapshot(now(),mutationCount196,witnessSeq);
+   need(ns3::ndn::hcrafVerifyL3Owners197(l3Inventory197(nodes)),"V197_SNAPSHOT_L3_INVENTORY");
+@@ -303,6 +319,7 @@
+     recordBinding340("END",now(),n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),x->HcrafQueueOwner337(),x->HcrafQueueGeneration337());
+    }
+    // Existing Native FaceTable generation, not a local pointer ordinal.
++   if(train366&&(phase=="BEGIN"||phase=="END"))recordActiveBinding366(phase.c_str(),0,now(),n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),x->HcrafQueueOwner337(),x->HcrafQueueGeneration337());
+    if(phase=="BEGIN"||phase=="END")recordFace329(n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),phase=="BEGIN"?0U:2U);
+    *maps<<phase<<','<<now()<<','<<n<<','<<p->GetNode()->GetId()<<','<<x->GetIfIndex()<<','<<p->GetIfIndex()<<','<<f->getId()<<','<<reinterpret_cast<std::uintptr_t>(f.get())<<','<<static_cast<unsigned>(f->getState())<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(x))<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(p))<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(c))<<','<<reinterpret_cast<std::uintptr_t>(PeekPointer(q))<<','<<q->GetMaxSize().GetValue()<<','<<actualRate(x)<<','<<actualDelay(x)<<','<<x->GetMtu()<<','<<x->IsLinkUp()<<'\n';
+   }
+@@ -321,6 +338,7 @@
+  }
+  if(phase=="END"){need(now()==20000000000ULL && std::getenv("HCRAF123_EPOCH"),"V123_EPOCH_END");std::fprintf(stderr,"V123_EPOCH_END\n");need(::unsetenv("HCRAF123_EPOCH")==0,"EPOCH_UNSET");}
+ }
++static void epochSnapshotWarmup367(NodeContainer nodes,std::ofstream* snap,std::ofstream* maps,std::ofstream* marks,std::string phase){epochSnapshot121(nodes,snap,maps,marks,phase,false);}
+ static void phy(std::ofstream* f,unsigned key,std::string e,Ptr<const Packet> p){
+  std::vector<uint8_t> b(p->GetSize());need(b.size()>=2&&b.size()<=9002,"WIRE_SIZE");need(p->CopyData(b.data(),b.size())==b.size(),"WIRE_COPY");
+  const unsigned proto=(unsigned(b[0])<<8)|b[1];
+@@ -373,10 +391,11 @@
+ };
+ namespace hcraf144 {
+ static U ptr(const void* p){return reinterpret_cast<std::uintptr_t>(p);}
+-std::vector<Link> readLinks144(const NodeContainer& nodes){
++std::vector<Link> readLinks144(const NodeContainer& nodes,U decision366=0){
+  std::vector<Link> rows;
+  for(unsigned n=0;n<nodes.GetN();++n){auto node=nodes.Get(n);require(node->GetId()==n,"NODE_ID");auto l=node->GetObject<ns3::ndn::L3Protocol>();require(bool(l),"L3");
+   for(unsigned d=0;d<node->GetNDevices();++d){auto x=DynamicCast<PointToPointNetDevice>(node->GetDevice(d));require(bool(x),"DEVICE");auto c=x->GetChannel();auto q=x->GetQueue();auto f=l->getFaceByNetDevice(x);require(bool(c)&&bool(q)&&bool(f)&&c->GetNDevices()==2&&l->getFaceById(f->getId())==f,"BIND");auto p=DynamicCast<PointToPointNetDevice>(c->GetDevice(0)==x?c->GetDevice(1):c->GetDevice(0));require(bool(p)&&p!=x&&p->GetChannel()==c&&p->GetNode()->GetId()<nodes.GetN()&&nodes.Get(p->GetNode()->GetId())==p->GetNode(),"PEER");
++   if(decision366)recordActiveBinding366("DECISION",decision366,now(),n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),x->HcrafQueueOwner337(),x->HcrafQueueGeneration337());
+    recordFace329(n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),1U);
+    rows.push_back({n,p->GetNode()->GetId(),f->getId(),ptr(f.get()),ptr(PeekPointer(x)),ptr(PeekPointer(p)),ptr(PeekPointer(c)),ptr(PeekPointer(q)),static_cast<unsigned>(q->GetMaxSize().GetValue()),q->GetMaxSize().GetUnit()==QueueSizeUnit::PACKETS,x->IsLinkUp()&&static_cast<unsigned>(f->getState())==1});}}
+  return rows;
+@@ -405,7 +424,7 @@
+   using namespace hcraf144;require(ctx&&Simulator::GetContext()==1&&pitEntry&&pitEntry->out_begin()==pitEntry->out_end()&&interest.getHopLimit()!=0,"CONTEXT_OR_PIT");
+   auto& c=*ctx;require(RngSeedManager::GetSeed()==17&&RngSeedManager::GetRun()==c.run&&c.rng->GetStream()==static_cast<int64_t>((c.train319?h153::selectionStream(c.topology,c.run):h155::selectionStream(c.topology,c.run))),"RNG_BINDING");
+   auto name=interest.getName().toUri();require(name.find("/hcraf/")==0&&name.find(',')==std::string::npos&&c.seen.insert(name).second,"UNIQUE_NAME_SCOPE");
+-  auto links=readLinks144(c.nodes);auto mapped=bindBranches(c.topology,links);const auto& fib=lookupFib(*pitEntry);std::vector<U> eligible;std::map<U,Face*> actual;std::map<U,U> costs;
++  const auto count367=mutationCount196;auto links=readLinks144(c.nodes,c.train319?c.seen.size():0);if(c.train319){need(count367==mutationCount196,"V367_DECISION_MUTATION");activeCut367("DECISION",c.seen.size());}auto mapped=bindBranches(c.topology,links);const auto& fib=lookupFib(*pitEntry);std::vector<U> eligible;std::map<U,Face*> actual;std::map<U,U> costs;
+   for(const auto& h:fib.getNextHops()){auto& f=h.getFace();require(mapped.count(f.getId())==1&&mapped.at(f.getId()).facePtr==ptr(&f)&&actual.emplace(f.getId(),&f).second,"FIB_NATIVE_BINDING");costs[f.getId()]=h.getCost();if(isNextHopEligible(ingress.face,interest,h,pitEntry))eligible.push_back(f.getId());}
+   require(actual.size()==3,"FIB_COUNT");
+   // Check downstream effective FIB routes of the same name against the actual directed link.
+@@ -485,28 +504,31 @@
+  const std::vector<HcrafP12R66ScheduleEntry>& plan;
+  std::ofstream *snap,*maps,*marks;
+  hcraf313::ActiveLifecycle& state;
+- EngineeringBoundary313(const NodeContainer& n,const std::vector<std::vector<unsigned>>& p,const std::vector<HcrafP12R66ScheduleEntry>& q,std::ofstream* s,std::ofstream* m,std::ofstream* k,hcraf313::ActiveLifecycle& a):nodes(n),paths(p),plan(q),snap(s),maps(m),marks(k),state(a){}
++ bool train366;
++ EngineeringBoundary313(const NodeContainer& n,const std::vector<std::vector<unsigned>>& p,const std::vector<HcrafP12R66ScheduleEntry>& q,std::ofstream* s,std::ofstream* m,std::ofstream* k,hcraf313::ActiveLifecycle& a,bool train):nodes(n),paths(p),plan(q),snap(s),maps(m),marks(k),state(a),train366(train){}
+  void Begin(){
+-  need(hcraf313::engineeringAdmissionReviewOnly(),"V313_ENGINEERING_NOT_ADMITTED");
++  need(train366?h318::executionAdmitted():hcraf313::engineeringAdmissionReviewOnly(),"V313_ENGINEERING_NOT_ADMITTED");
+   need(ns3::ndn::hcrafVerifyL3Owners197(l3Inventory197(nodes)),"V313_BEGIN_L3");
+   preEpoch159(nodes,paths,plan);
+   const auto m=mutationCount196;
+-  epochSnapshot121(nodes,snap,maps,marks,"BEGIN");
++  epochSnapshot121(nodes,snap,maps,marks,"BEGIN",train366);
+   need(mutationCount196==m,"V313_BEGIN_MUTATION");
++  if(train366)activeCut367("BEGIN",0);
+   state.begin(now(),mutationCount196);
+  }
+  void End(){
+-  need(hcraf313::engineeringAdmissionReviewOnly(),"V313_ENGINEERING_NOT_ADMITTED");
++  need(train366?h318::executionAdmitted():hcraf313::engineeringAdmissionReviewOnly(),"V313_ENGINEERING_NOT_ADMITTED");
+   need(ns3::ndn::hcrafVerifyL3Owners197(l3Inventory197(nodes)),"V313_END_L3");
+   const auto m=mutationCount196;
+-  epochSnapshot121(nodes,snap,maps,marks,"END");
++  epochSnapshot121(nodes,snap,maps,marks,"END",train366);
+   need(mutationCount196==m,"V313_END_MUTATION");
++  if(train366)activeCut367("END",0);
+   state.end(now(),mutationCount196);
+   Simulator::Stop();
+  }
+ };
+-static void engineeringBackground313(Ptr<PointToPointNetDevice> d,std::ofstream* f,hcraf313::ActiveLifecycle* active,unsigned index){
+- need(active&&std::getenv("HCRAF123_EPOCH")&&hcraf313::engineeringAdmissionReviewOnly(),"V313_BACKGROUND_SCOPE");
++static void engineeringBackground313(Ptr<PointToPointNetDevice> d,std::ofstream* f,hcraf313::ActiveLifecycle* active,unsigned index,bool train366){
++ need(active&&std::getenv("HCRAF123_EPOCH")&&(train366?h318::executionAdmitted():hcraf313::engineeringAdmissionReviewOnly()),"V313_BACKGROUND_SCOPE");
+  active->background(index,now());background(d,f);
+ }
+ // V224 frozen argument vector checker: matching a row never authorizes dispatch.
+@@ -655,6 +677,7 @@
+  monitors.emplace_back(new QueueWitness(x,key,qa,qb));
+  monitors.back()->Attach();
+  if(!active313)recordBinding340("START",now(),n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),x->HcrafQueueOwner337(),x->HcrafQueueGeneration337());
++ else if(train319)recordActiveBinding366("START",0,now(),n,x->GetIfIndex(),f->getId(),l->getFaceTable().hcrafGeneration198(*f),f.get(),PeekPointer(x),PeekPointer(c),PeekPointer(q),q->GetMaxSize().GetValue(),x->HcrafQueueOwner337(),x->HcrafQueueGeneration337());
+  wireHooks194.bind(std::to_string(key)+"/MAC_TX_HOOK",x,"MacTx",MakeBoundCallback(&phy,&mac,key,std::string("MAC")));
+  wireHooks194.bind(std::to_string(key)+"/TX_HOOK",x,"PhyTxBegin",MakeBoundCallback(&phy,&wire,key,std::string("TX")));
+  wireHooks194.bind(std::to_string(key)+"/RX_HOOK",p,"PhyRxEnd",MakeBoundCallback(&phy,&wire,key,std::string("RX")));
+@@ -662,6 +685,7 @@
+  }}
+  for(unsigned s=0;s<3;++s){local[s]=up[s][0];auto f=l3->getFaceByNetDevice(local[s]);need(bool(f),"LOCAL_FACE");faces[s]=f->getId();}
+  need(std::set<U>(faces.begin(),faces.end()).size()==3,"FACE_DISTINCT");
++ if(train319)activeCut367("START",0);
+  } catch (...) {
+   std::fprintf(stderr,"V212_INIT_ABORT\tATTACH_NATIVE_OBSERVERS\n");
+   std::fflush(stderr); raw196.abortNow(); std::abort();
+@@ -705,13 +729,13 @@
+  if(!active313){
+   // Original locked Warmup: no research or background events.
+   Simulator::Schedule(MilliSeconds(900),&preEpoch159,nodes,paths,plan);
+-  Simulator::Schedule(MilliSeconds(900),&epochSnapshot121,nodes,&snapshots,&epochMaps,&epochMarks,std::string("WARMUP_END"));
++  Simulator::Schedule(MilliSeconds(900),&epochSnapshotWarmup367,nodes,&snapshots,&epochMaps,&epochMarks,std::string("WARMUP_END"));
+  }else{
+   need(lifecycle313&&permitted313(),"V313_SCHEDULE_DENIED");
+-  engineeringBoundary313.reset(new EngineeringBoundary313(nodes,paths,plan,&snapshots,&epochMaps,&epochMarks,*lifecycle313));
++  engineeringBoundary313.reset(new EngineeringBoundary313(nodes,paths,plan,&snapshots,&epochMaps,&epochMarks,*lifecycle313,train319));
+   Simulator::Schedule(NanoSeconds(hcraf313::beginNs),&EngineeringBoundary313::Begin,engineeringBoundary313.get());
+   unsigned index313=0;
+-  for(const auto& t:bgPlan)Simulator::Schedule(NanoSeconds(static_cast<hcraf313::Tick>(t)),&engineeringBackground313,targetDev,&bg,lifecycle313.get(),index313++);
++  for(const auto& t:bgPlan)Simulator::Schedule(NanoSeconds(static_cast<hcraf313::Tick>(t)),&engineeringBackground313,targetDev,&bg,lifecycle313.get(),index313++,train319);
+   need(index313==lifecycle313->plannedBackground(),"V313_BACKGROUND_SCHEDULE_COUNT");
+   Simulator::Schedule(NanoSeconds(hcraf313::endNs),&EngineeringBoundary313::End,engineeringBoundary313.get());
+  }
+@@ -846,8 +870,9 @@
+    {&app,&prod,&qa,&qb,&wire,&bg,&ft,&ev,&cfg,&over,&nfdTrace,&fibTrace,&ids,&mutations,&snapshots,&epochMaps,&epochMarks,&appFaces,&mac,&selection,&rngout},complete,stderr);
+  }else{
+   need(bool(lifecycle313),"V313_TERMINAL_LIFECYCLE");
+-  need(!train319,"TRAIN319_TERMINAL_NOT_ADMITTED");
+-  hcraf313::finishKnown(row224,witnessSeq,*lifecycle313,
++  if(train319)h366::finishKnown(row224,witnessSeq,*lifecycle313,
++   {&app,&prod,&qa,&qb,&wire,&bg,&ft,&ev,&cfg,&over,&nfdTrace,&fibTrace,&ids,&mutations,&snapshots,&epochMaps,&epochMarks,&appFaces,&mac,&selection,&rngout},complete,stderr);
++  else hcraf313::finishKnown(row224,witnessSeq,*lifecycle313,
+    {&app,&prod,&qa,&qb,&wire,&bg,&ft,&ev,&cfg,&over,&nfdTrace,&fibTrace,&ids,&mutations,&snapshots,&epochMaps,&epochMarks,&appFaces,&mac,&selection,&rngout},complete,stderr);
+  }
+  } catch (const std::exception& e) {
+@@ -877,10 +902,20 @@
+ }
+ 
+ int main(int argc,char** argv){
+- // Proposed G3 Warmup-only entry. Host admission must be independently reviewed.
+- // No Engineering7/Train84/input-check entry is exposed.
++ // Separate Train raw-only entry; host-issued sealed descriptor after independent review.
++ // Existing Warmup gate and compile probe are retained; Engineering7 is not exposed.
+  if(argc==2&&argv&&argv[1]&&std::string(argv[1])=="--compileContract"){
+   std::cout<<"WARMUP173_BUILD_DRAFT_NO_RUN"<<std::endl;return 0;
++ }
++ if(argc==3&&argv&&argv[1]&&argv[2]&&std::string(argv[1])=="--train319InputCheck"){
++  try{const auto& c=h153::get(argv[2]);auto a=h318::proposed(c);auto p=h318::preflight(std::vector<std::string>(a.begin(),a.end()),"inputs");
++   std::cout<<"TRAIN319_INPUT_CHECK_ONLY,"<<p.schedule.size()<<','<<p.background.size()<<std::endl;return 0;
++  }catch(...){std::cerr<<"TRAIN319_INPUT_CHECK_DENIED"<<std::endl;return 85;}
++ }
++ if(const unsigned row=h319::row(argc,argv)){
++  if(!h367::admission().consume(row)){std::cerr<<"TRAIN367_SIMULATION_NOT_AUTHORIZED"<<std::endl;return 86;}
++  int rc=87;try{rc=nativeWarmupDraft162(argc,argv,true,true);}catch(...){std::fprintf(stderr,"TRAIN367_ENTRY_ABORT\n");}
++  h367::admission().finish();return rc;
+  }
+  const unsigned row246=lockedWarmupRow224(argc,argv);
+  if(!row246||!hcraf246::consumeHostFence(row246)){

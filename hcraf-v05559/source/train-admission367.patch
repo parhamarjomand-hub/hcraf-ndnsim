@@ -1,0 +1,22 @@
+--- a/scratch/hcraf-train319.hpp
++++ b/scratch/hcraf-train319.hpp
+@@ -2,6 +2,7 @@
+ // Train84 static adapter. Never authorizes a simulator or invokes ns-3.
+ #include "hcraf-v319-train153.hpp"
+ #include "hcraf-engineering313.hpp"
++#include "hcraf-train-fence367.hpp"
+ #include <array>
+ #include <string>
+ #include <vector>
+@@ -23,9 +24,8 @@
+  for(const auto& c:h153::cases){auto row=proposed(c);if(std::equal(row.begin(),row.end(),args.begin()))return c;}
+  throw std::runtime_error("TRAIN_ARGUMENT_SCOPE");
+ }
+-// This replaces no Warmup or Engineering7 permit. It deliberately has no
+-// env, secret, token, or override. A distinct scope must be reviewed first.
+-inline constexpr bool executionAdmitted() noexcept {return false;}
++// Distinct protected host admission, no environment or Secret override.
++inline bool executionAdmitted() noexcept {return h367::admission().active();}
+ inline void requireExecution(){if(!executionAdmitted())throw std::runtime_error("TRAIN318_EXECUTION_DENIED");}
+ struct Prepared {
+  std::vector<h152::Decision> schedule;
