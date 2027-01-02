@@ -1,0 +1,1022 @@
+--- a/scratch/hcraf-runtime121.cc
++++ b/scratch/hcraf-runtime121.cc
+@@ -2,6 +2,7 @@
+ #include "ns3/ndnSIM/NFD/daemon/table/hcraf-state203.hpp"
+ #include "ns3/core-module.h"
+ #include "ns3/default-simulator-impl.h"
++#include "ns3/event-impl.h"
+ #include "ns3/ndnSIM/NFD/daemon/rib/service.hpp"
+ #include "ns3/ndnSIM/NFD/daemon/common/global.hpp"
+ #include <ndn-cxx/util/sha256.hpp>
+@@ -889,5 +890,6 @@
+  hostFence246=true;
+  const int rc246=nativeWarmupEntrypoint232(argc,argv);
+  hostFence246=false;dispatch123=false;
++ if(rc246==0) ns3::HcrafNativeTraceSeal390();
+  return rc246;
+ }
+--- a/src/core/model/default-simulator-impl.cc
++++ b/src/core/model/default-simulator-impl.cc
+@@ -32,6 +32,7 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdint>
++#include <typeinfo>
+ 
+ 
+ /**
+@@ -47,12 +48,15 @@
+ // A failed/truncated stream is not evidence; complete trace review remains mandatory.
+ static void
+ HcrafEvent168 (const char* stage, uint64_t ts, uint32_t uid, uint32_t context,
+-               uint64_t count, int pending, const void* impl)
++               uint64_t count, int pending, EventImpl* impl, const char* origin,
++               uint64_t parentTs,uint32_t parentUid,uint32_t parentContext)
+ {
+   std::fprintf (stderr, "V168_EVENT\t%s\t%llu\t%u\t%u\t%llu\t%d\t%p\n",
+                 stage, static_cast<unsigned long long>(ts), static_cast<unsigned>(uid),
+                 static_cast<unsigned>(context), static_cast<unsigned long long>(count),
+-                pending, const_cast<void*>(impl));
++                pending, static_cast<void*>(impl));
++  if (HcrafNativeTraceEnabled390())
++    HcrafNativeTrace390(stage,impl,origin,typeid(*impl).name(),ts,uid,context,parentTs,parentUid,parentContext);
+ }
+ 
+ 
+@@ -107,7 +111,7 @@
+   while (!m_events->IsEmpty ())
+     {
+       Scheduler::Event next = m_events->RemoveNext ();
+-      HcrafEvent168 ("V171_DISPOSE_REMOVE", next.key.m_ts, next.key.m_uid, next.key.m_context, m_eventCount, m_unscheduledEvents, next.impl);
++      HcrafEvent168 ("V171_DISPOSE_REMOVE", next.key.m_ts, next.key.m_uid, next.key.m_context, m_eventCount, m_unscheduledEvents, next.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+       next.impl->Unref ();
+     }
+   m_events = 0;
+@@ -120,14 +124,14 @@
+   while (!m_destroyEvents.empty ())
+     {
+       Ptr<EventImpl> ev = m_destroyEvents.front ().PeekEventImpl ();
+-      HcrafEvent168 ("V171_DESTROY_POP", m_destroyEvents.front().GetTs(), 2, m_destroyEvents.front().GetContext(), m_eventCount, m_unscheduledEvents, PeekPointer(ev));
++      HcrafEvent168 ("V171_DESTROY_POP", m_destroyEvents.front().GetTs(), 2, m_destroyEvents.front().GetContext(), m_eventCount, m_unscheduledEvents, PeekPointer(ev), __func__, m_currentTs, m_currentUid, m_currentContext);
+       m_destroyEvents.pop_front ();
+       NS_LOG_LOGIC ("handle destroy " << ev);
+       if (!ev->IsCancelled ())
+         {
+-          HcrafEvent168 ("V171_DESTROY_BEGIN", m_currentTs, 2, m_currentContext, m_eventCount, m_unscheduledEvents, PeekPointer(ev));
++          HcrafEvent168 ("V171_DESTROY_BEGIN", m_currentTs, 2, m_currentContext, m_eventCount, m_unscheduledEvents, PeekPointer(ev), __func__, m_currentTs, m_currentUid, m_currentContext);
+           ev->Invoke ();
+-          HcrafEvent168 ("V171_DESTROY_RETURN", m_currentTs, 2, m_currentContext, m_eventCount, m_unscheduledEvents, PeekPointer(ev));
++          HcrafEvent168 ("V171_DESTROY_RETURN", m_currentTs, 2, m_currentContext, m_eventCount, m_unscheduledEvents, PeekPointer(ev), __func__, m_currentTs, m_currentUid, m_currentContext);
+         }
+     }
+ }
+@@ -144,7 +148,7 @@
+         {
+           Scheduler::Event next = m_events->RemoveNext ();
+           scheduler->Insert (next);
+-          HcrafEvent168 ("V171_MIGRATE", next.key.m_ts, next.key.m_uid, next.key.m_context, m_eventCount, m_unscheduledEvents, next.impl);
++          HcrafEvent168 ("V171_MIGRATE", next.key.m_ts, next.key.m_uid, next.key.m_context, m_eventCount, m_unscheduledEvents, next.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+         }
+     }
+   m_events = scheduler;
+@@ -170,9 +174,9 @@
+   m_currentTs = next.key.m_ts;
+   m_currentContext = next.key.m_context;
+   m_currentUid = next.key.m_uid;
+-  HcrafEvent168 ("BEGIN", m_currentTs, m_currentUid, m_currentContext, m_eventCount, m_unscheduledEvents, next.impl);
++  HcrafEvent168 ("BEGIN", m_currentTs, m_currentUid, m_currentContext, m_eventCount, m_unscheduledEvents, next.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+   next.impl->Invoke ();
+-  HcrafEvent168 ("RETURN", m_currentTs, m_currentUid, m_currentContext, m_eventCount, m_unscheduledEvents, next.impl);
++  HcrafEvent168 ("RETURN", m_currentTs, m_currentUid, m_currentContext, m_eventCount, m_unscheduledEvents, next.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+   next.impl->Unref ();
+ 
+   ProcessEventsWithContext ();
+@@ -243,7 +247,7 @@
+       m_uid++;
+       m_unscheduledEvents++;
+       m_events->Insert (ev);
+-      HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl);
++      HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+     }
+ }
+ 
+@@ -300,7 +304,7 @@
+   m_uid++;
+   m_unscheduledEvents++;
+   m_events->Insert (ev);
+-  HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl);
++  HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+   return EventId (event, ev.key.m_ts, ev.key.m_context, ev.key.m_uid);
+ }
+ 
+@@ -320,7 +324,7 @@
+       m_uid++;
+       m_unscheduledEvents++;
+       m_events->Insert (ev);
+-      HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl);
++      HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+     }
+   else
+     {
+@@ -333,6 +337,9 @@
+         CriticalSection cs (m_eventsWithContextMutex);
+         m_eventsWithContext.push_back (ev);
+         std::fprintf(stderr,"V171_CONTEXT_PUSH\t%llu\t%u\t%p\n",static_cast<unsigned long long>(ev.timestamp),ev.context,static_cast<void*>(ev.event));
++        HcrafNativeTrace390("CONTEXT_PUSH",ev.event,__func__,
++          HcrafNativeTraceEnabled390()?typeid(*ev.event).name():"-",
++          ev.timestamp,0,ev.context);
+         m_eventsWithContextEmpty = false;
+       }
+     }
+@@ -351,7 +358,7 @@
+   m_uid++;
+   m_unscheduledEvents++;
+   m_events->Insert (ev);
+-  HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl);
++  HcrafEvent168 ("INSERT", ev.key.m_ts, ev.key.m_uid, ev.key.m_context, m_eventCount, m_unscheduledEvents, ev.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+   return EventId (event, ev.key.m_ts, ev.key.m_context, ev.key.m_uid);
+ }
+ 
+@@ -362,7 +369,7 @@
+ 
+   EventId id (Ptr<EventImpl> (event, false), m_currentTs, 0xffffffff, 2);
+   m_destroyEvents.push_back (id);
+-  HcrafEvent168 ("V171_DESTROY_INSERT", id.GetTs(), id.GetUid(), id.GetContext(), m_eventCount, m_unscheduledEvents, event);
++  HcrafEvent168 ("V171_DESTROY_INSERT", id.GetTs(), id.GetUid(), id.GetContext(), m_eventCount, m_unscheduledEvents, event, __func__, m_currentTs, m_currentUid, m_currentContext);
+   m_uid++;
+   return id;
+ }
+@@ -371,7 +378,9 @@
+ DefaultSimulatorImpl::Now (void) const
+ {
+   // Do not add function logging here, to avoid stack overflow
+-  return TimeStep (m_currentTs);
++  const auto ticks=m_currentTs;
++  HcrafNativeTrace390("CLOCK_READ",nullptr,__func__,"-",ticks);
++  return TimeStep (ticks);
+ }
+ 
+ Time
+@@ -397,7 +406,7 @@
+         {
+           if (*i == id)
+             {
+-              HcrafEvent168 ("V171_DESTROY_REMOVE", i->GetTs(), i->GetUid(), i->GetContext(), m_eventCount, m_unscheduledEvents, i->PeekEventImpl());
++              HcrafEvent168 ("V171_DESTROY_REMOVE", i->GetTs(), i->GetUid(), i->GetContext(), m_eventCount, m_unscheduledEvents, i->PeekEventImpl(), __func__, m_currentTs, m_currentUid, m_currentContext);
+               m_destroyEvents.erase (i);
+               break;
+             }
+@@ -416,7 +425,7 @@
+   m_events->Remove (event);
+   event.impl->Cancel ();
+   // whenever we remove an event from the event list, we have to unref it.
+-  HcrafEvent168 ("REMOVE_QUEUE", event.key.m_ts, event.key.m_uid, event.key.m_context, m_eventCount, m_unscheduledEvents, event.impl);
++  HcrafEvent168 ("REMOVE_QUEUE", event.key.m_ts, event.key.m_uid, event.key.m_context, m_eventCount, m_unscheduledEvents, event.impl, __func__, m_currentTs, m_currentUid, m_currentContext);
+   event.impl->Unref ();
+ 
+   m_unscheduledEvents--;
+@@ -428,7 +437,7 @@
+   if (!IsExpired (id))
+     {
+       id.PeekEventImpl ()->Cancel ();
+-      HcrafEvent168 ("CANCEL", id.GetTs (), id.GetUid (), id.GetContext (), m_eventCount, m_unscheduledEvents, id.PeekEventImpl ());
++      HcrafEvent168 ("CANCEL", id.GetTs (), id.GetUid (), id.GetContext (), m_eventCount, m_unscheduledEvents, id.PeekEventImpl (), __func__, m_currentTs, m_currentUid, m_currentContext);
+     }
+ }
+ 
+--- a/src/core/model/event-impl.cc
++++ b/src/core/model/event-impl.cc
+@@ -20,6 +20,10 @@
+ 
+ #include "event-impl.h"
+ #include "log.h"
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <limits>
+ 
+ /**
+  * \file
+@@ -31,14 +35,88 @@
+ 
+ NS_LOG_COMPONENT_DEFINE ("EventImpl");
+ 
++// stderr lock provides a single process-local order shared by all instrumented
++// native EventImpl call sites. No allocator, random generator or simulator query.
++static uint64_t g_hcrafNativeSequence390 = 0;
++static uint64_t g_hcrafNativeThreadCount390 = 0;
++static thread_local uint64_t g_hcrafNativeThread390 = 0;
++bool
++HcrafNativeTraceEnabled390 () noexcept
++{
++  static const bool enabled=[] () {
++    const char* v=std::getenv("HCRAF_G3_NATIVE_OBSERVER");
++    return v && std::strcmp(v,"1")==0;
++  }();
++  return enabled;
++}
++void
++HcrafNativeTrace390 (const char* stage, const void* event, const char* origin,
++                     const char* type, uint64_t ts, uint32_t uid, uint32_t context,
++                     uint64_t parentTs, uint32_t parentUid, uint32_t parentContext) noexcept
++{
++  if (!HcrafNativeTraceEnabled390()) return;
++  flockfile(stderr);
++  if (!g_hcrafNativeThread390)
++    {
++      if (g_hcrafNativeThreadCount390==std::numeric_limits<uint64_t>::max()) std::abort();
++      g_hcrafNativeThread390=++g_hcrafNativeThreadCount390;
++    }
++  if (g_hcrafNativeSequence390==std::numeric_limits<uint64_t>::max()) std::abort();
++  const int n=std::fprintf(stderr,
++    "V390_NATIVE\t%llu\t%llu\t%s\t%p\t%s\t%s\t%llu\t%u\t%u\t%llu\t%u\t%u\n",
++    static_cast<unsigned long long>(++g_hcrafNativeSequence390),
++    static_cast<unsigned long long>(g_hcrafNativeThread390),stage,event,origin,type,
++    static_cast<unsigned long long>(ts),uid,context,
++    static_cast<unsigned long long>(parentTs),parentUid,parentContext);
++  if (n<=0 || std::ferror(stderr)) std::abort();
++  funlockfile(stderr);
++}
++static uint64_t g_hcrafDomainSequence391=0;
++void
++HcrafDomainTrace391 (const char* domain,const char* phase,const void* owner,
++                     const void* item,uint64_t a,uint64_t b,int64_t c,int64_t d) noexcept
++{
++  if (!HcrafNativeTraceEnabled390()) return;
++  flockfile(stderr);
++  if (!g_hcrafNativeThread390)
++    {
++      if (g_hcrafNativeThreadCount390==std::numeric_limits<uint64_t>::max()) std::abort();
++      g_hcrafNativeThread390=++g_hcrafNativeThreadCount390;
++    }
++  if (g_hcrafDomainSequence391==std::numeric_limits<uint64_t>::max()) std::abort();
++  const int n=std::fprintf(stderr,
++    "V391_DOMAIN\t%llu\t%llu\t%llu\t%s\t%s\t%p\t%p\t%llu\t%llu\t%lld\t%lld\n",
++    static_cast<unsigned long long>(++g_hcrafDomainSequence391),
++    static_cast<unsigned long long>(g_hcrafNativeSequence390),
++    static_cast<unsigned long long>(g_hcrafNativeThread390),
++    domain,phase,owner,item,static_cast<unsigned long long>(a),
++    static_cast<unsigned long long>(b),static_cast<long long>(c),static_cast<long long>(d));
++  if(n<=0 || std::ferror(stderr)) std::abort();
++  funlockfile(stderr);
++}
++
++void
++HcrafNativeTraceSeal390 () noexcept
++{
++  if (!HcrafNativeTraceEnabled390()) return;
++  HcrafDomainTrace391("CONTROL","SEAL",nullptr,nullptr);
++  HcrafNativeTrace390("SEAL",nullptr,"CaptureReturn","-");
++  flockfile(stderr);
++  if (std::fflush(stderr)!=0 || std::ferror(stderr)) std::abort();
++  funlockfile(stderr);
++}
++
++
+ EventImpl::~EventImpl ()
+ {
++  HcrafNativeTrace390("DEATH",this,"EventImpl","-");
+   NS_LOG_FUNCTION (this);
+ }
+ 
+ EventImpl::EventImpl ()
+   : m_cancel (false)
+ {
++  HcrafNativeTrace390("BIRTH",this,"EventImpl","-");
+   NS_LOG_FUNCTION (this);
+ }
+ 
+@@ -46,10 +124,18 @@
+ EventImpl::Invoke (void)
+ {
+   NS_LOG_FUNCTION (this);
++  HcrafNativeTrace390("INVOKE_BEGIN",this,"EventImpl","-");
+   if (!m_cancel)
+     {
++      HcrafNativeTrace390("NOTIFY_BEGIN",this,"EventImpl","-");
+       Notify ();
++      HcrafNativeTrace390("NOTIFY_RETURN",this,"EventImpl","-");
+     }
++  else
++    {
++      HcrafNativeTrace390("INVOKE_SKIP",this,"EventImpl","-");
++    }
++  HcrafNativeTrace390("INVOKE_RETURN",this,"EventImpl","-");
+ }
+ 
+ void
+@@ -57,6 +143,7 @@
+ {
+   NS_LOG_FUNCTION (this);
+   m_cancel = true;
++  HcrafNativeTrace390("DIRECT_CANCEL",this,"EventImpl","-");
+ }
+ 
+ bool
+--- a/src/core/model/event-impl.h
++++ b/src/core/model/event-impl.h
+@@ -79,6 +79,18 @@
+   bool m_cancel;  /**< Has this event been cancelled. */
+ };
+ 
++// Prospective, opt-in observer only; no new simulation event or clock query.
++bool HcrafNativeTraceEnabled390 () noexcept;
++void HcrafNativeTrace390 (const char* stage, const void* event, const char* origin,
++                         const char* type, uint64_t ts=0, uint32_t uid=0,
++                         uint32_t context=0, uint64_t parentTs=0,
++                         uint32_t parentUid=0, uint32_t parentContext=0) noexcept;
++// Shared ordered observation bridge. No simulated clock, event, or RNG queries.
++void HcrafDomainTrace391 (const char* domain,const char* phase,const void* owner,
++                         const void* item,uint64_t a=0,uint64_t b=0,
++                         int64_t c=0,int64_t d=0) noexcept;
++void HcrafNativeTraceSeal390 () noexcept;
++
+ } // namespace ns3
+ 
+ #endif /* EVENT_IMPL_H */
+--- a/src/ndnSIM/NFD/daemon/table/fib.cpp
++++ b/src/ndnSIM/NFD/daemon/table/fib.cpp
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include "hcraf-epoch121.hpp"
++#include "ns3/event-impl.h"
+ #include "fib.hpp"
+ #include "hcraf-state203.hpp"
+ #include "pit-entry.hpp"
+@@ -189,9 +190,16 @@
+ 
+ namespace nfd { namespace hcraf121 {
+ namespace { Observer observer121 = nullptr; }
+-void setObserver(Observer observer) { observer121 = observer; }
++void setObserver(Observer observer) {
++  const bool before391=observer121!=nullptr;
++  observer121=observer;
++  ns3::HcrafDomainTrace391("NFD_SINK","BIND",nullptr,nullptr,before391,observer121!=nullptr);
++}
+ void observe(const char* kind, const void* owner, const std::string& detail, std::uint64_t a, std::uint64_t b)
+ {
++  const bool attached391=observer121!=nullptr;
++  ns3::HcrafDomainTrace391("NFD_CALL",kind,owner,nullptr,a,b,attached391);
+   if (observer121 != nullptr) observer121(kind, owner, detail, a, b);
++  ns3::HcrafDomainTrace391("NFD_RETURN",kind,owner,nullptr,a,b,attached391);
+ }
+ }}
+--- a/src/ndnSIM/ndn-cxx/ndn-cxx/impl/face-impl.hpp
++++ b/src/ndnSIM/ndn-cxx/ndn-cxx/impl/face-impl.hpp
+@@ -108,6 +108,8 @@
+       m_scheduler.hcrafRegistryIdentity204(),static_cast<unsigned long long>(m_scheduler.hcrafGeneration204()),
+       static_cast<const void*>(&m_face),static_cast<const void*>(&m_pendingInterestTable),
+       static_cast<unsigned long long>(m_pendingInterestTable.generation166()));
++    ns3::HcrafDomainTrace391("PENDING_OWNER",stage,&m_face,&m_pendingInterestTable,
++      m_pendingInterestTable.generation166(),m_scheduler.hcrafGeneration204());
+   }
+ 
+   bool hcrafPendingSnapshot205() const
+--- a/src/ndnSIM/ndn-cxx/ndn-cxx/impl/pending-interest.hpp
++++ b/src/ndnSIM/ndn-cxx/ndn-cxx/impl/pending-interest.hpp
+@@ -23,6 +23,7 @@
+ #define NDN_CXX_IMPL_PENDING_INTEREST_HPP
+ 
+ #include <cstdio>
++#include "ns3/event-impl.h"
+ #include "ndn-cxx/data.hpp"
+ #include "ndn-cxx/face.hpp"
+ #include "ndn-cxx/interest.hpp"
+@@ -118,6 +119,10 @@
+       int(bool(m_dataCallback)),int(bool(m_nackCallback)),int(bool(m_timeoutCallback)),
+       m_timerIdentity204,int(bool(m_timeoutEvent)),m_timerRegistry204,
+       static_cast<unsigned long long>(m_timerScheduler204),static_cast<unsigned long long>(m_timerOrdinal204));
++    ns3::HcrafDomainTrace391("PENDING_STATE",stage,this,m_timerIdentity204,getId(),m_timerOrdinal204,
++      static_cast<int>(m_origin),m_nNotNacked);
++    ns3::HcrafDomainTrace391("PENDING_TIMER",stage,this,m_timerRegistry204,getId(),m_timerScheduler204,
++      m_timerOrdinal204,int(bool(m_timeoutEvent)));
+   }
+ 
+   shared_ptr<const Interest>
+@@ -180,9 +185,14 @@
+   invokeDataCallback(const Data& data)
+   {
+     observe165(m_dataCallback ? "DATA_CALLBACK_PRESENT" : "DATA_CALLBACK_EMPTY");
++    // Cache witness values before callback; never dereference the record after callback for tracing.
++    const auto id391=ns3::HcrafNativeTraceEnabled390()?getId():0;
++    const auto self391=reinterpret_cast<uintptr_t>(this);
++    ns3::HcrafDomainTrace391("PENDING_CB","DATA_BEGIN",this,nullptr,id391,0,int(bool(m_dataCallback)));
+     if (m_dataCallback) {
+       m_dataCallback(*m_interest, data);
+     }
++    ns3::HcrafDomainTrace391("PENDING_CB","DATA_RETURN",reinterpret_cast<const void*>(self391),nullptr,id391);
+   }
+ 
+   /**
+@@ -193,9 +203,14 @@
+   invokeNackCallback(const lp::Nack& nack)
+   {
+     observe165(m_nackCallback ? "NACK_CALLBACK_PRESENT" : "NACK_CALLBACK_EMPTY");
++    // Cache witness values before callback; never dereference the record after callback for tracing.
++    const auto id391=ns3::HcrafNativeTraceEnabled390()?getId():0;
++    const auto self391=reinterpret_cast<uintptr_t>(this);
++    ns3::HcrafDomainTrace391("PENDING_CB","NACK_BEGIN",this,nullptr,id391,0,int(bool(m_nackCallback)));
+     if (m_nackCallback) {
+       m_nackCallback(*m_interest, nack);
+     }
++    ns3::HcrafDomainTrace391("PENDING_CB","NACK_RETURN",reinterpret_cast<const void*>(self391),nullptr,id391);
+   }
+ 
+ private:
+@@ -218,9 +233,14 @@
+   invokeTimeoutCallback()
+   {
+     observe165(m_timeoutCallback ? "TIMEOUT_CALLBACK_PRESENT" : "TIMEOUT_CALLBACK_EMPTY");
++    // Cache witness values before callback; never dereference the record after callback for tracing.
++    const auto id391=ns3::HcrafNativeTraceEnabled390()?getId():0;
++    const auto self391=reinterpret_cast<uintptr_t>(this);
++    ns3::HcrafDomainTrace391("PENDING_CB","TIMEOUT_BEGIN",this,nullptr,id391,0,int(bool(m_timeoutCallback)));
+     if (m_timeoutCallback) {
+       m_timeoutCallback(*m_interest);
+     }
++    ns3::HcrafDomainTrace391("PENDING_CB","TIMEOUT_RETURN",reinterpret_cast<const void*>(self391),nullptr,id391);
+ 
+     observe165("TIMEOUT_DELETE_REQUEST");
+     deleteSelf();
+--- a/src/ndnSIM/ndn-cxx/ndn-cxx/impl/record-container.hpp
++++ b/src/ndnSIM/ndn-cxx/ndn-cxx/impl/record-container.hpp
+@@ -27,6 +27,7 @@
+ 
+ #include <atomic>
+ #include <cstdio>
++#include "ns3/event-impl.h"
+ 
+ namespace ndn {
+ namespace detail {
+@@ -84,9 +85,13 @@
+   using Container = std::map<RecordId, Record>;
+ 
+   uint64_t generation166() const noexcept { return m_generation166; }
++  RecordContainer() {
++    ns3::HcrafDomainTrace391("RECORD","CREATE",this,nullptr,m_generation166);
++  }
+ 
+   ~RecordContainer() {
+     std::fprintf(stderr, "V166_RECORD,CONTAINER_DESTRUCTOR_ENTRY,%p,%llu,%zu\n", static_cast<const void*>(this), static_cast<unsigned long long>(m_generation166), m_container.size());
++    ns3::HcrafDomainTrace391("RECORD","DESTRUCTOR_ENTRY",this,nullptr,m_generation166,m_container.size());
+   }
+ 
+   /** \brief Retrieve record by ID.
+@@ -116,6 +121,7 @@
+     record.m_container = this;
+     record.m_id = id;
+     std::fprintf(stderr, "V166_RECORD,PUT,%p,%llu,%llu,%p\n", static_cast<const void*>(this), static_cast<unsigned long long>(m_generation166), static_cast<unsigned long long>(id), static_cast<const void*>(&record));
++    ns3::HcrafDomainTrace391("RECORD","PUT",this,&record,m_generation166,id);
+     return record;
+   }
+ 
+@@ -139,6 +145,7 @@
+   {
+     const auto erased166 = m_container.erase(id);
+     std::fprintf(stderr, "V166_RECORD,ERASE_RETURN,%p,%llu,%llu,%zu\n", static_cast<const void*>(this), static_cast<unsigned long long>(m_generation166), static_cast<unsigned long long>(id), static_cast<size_t>(erased166));
++    ns3::HcrafDomainTrace391("RECORD","ERASE_RETURN",this,nullptr,m_generation166,id,erased166);
+     if (empty()) {
+       this->onEmpty();
+     }
+@@ -149,9 +156,11 @@
+   {
+     for (const auto& pair166 : m_container) {
+       std::fprintf(stderr, "V166_RECORD,CLEAR_MEMBER,%p,%llu,%llu\n", static_cast<const void*>(this), static_cast<unsigned long long>(m_generation166), static_cast<unsigned long long>(pair166.first));
++      ns3::HcrafDomainTrace391("RECORD","CLEAR_MEMBER",this,&pair166.second,m_generation166,pair166.first);
+     }
+     m_container.clear();
+     std::fprintf(stderr, "V166_RECORD,CLEAR_RETURN,%p,%llu,%zu\n", static_cast<const void*>(this), static_cast<unsigned long long>(m_generation166), m_container.size());
++    ns3::HcrafDomainTrace391("RECORD","CLEAR_RETURN",this,nullptr,m_generation166,m_container.size());
+     this->onEmpty();
+   }
+ 
+@@ -169,6 +178,7 @@
+         const auto id166 = i->first;
+         i = m_container.erase(i);
+         std::fprintf(stderr, "V166_RECORD,REMOVE_IF_RETURN,%p,%llu,%llu\n", static_cast<const void*>(this), static_cast<unsigned long long>(m_generation166), static_cast<unsigned long long>(id166));
++        ns3::HcrafDomainTrace391("RECORD","REMOVE_IF_RETURN",this,nullptr,m_generation166,id166);
+       }
+       else {
+         ++i;
+--- a/src/ndnSIM/ndn-cxx/ndn-cxx/util/scheduler.cpp
++++ b/src/ndnSIM/ndn-cxx/ndn-cxx/util/scheduler.cpp
+@@ -29,6 +29,7 @@
+ #include <thread>
+ #include <limits>
+ #include <cstdlib>
++#include "ns3/event-impl.h"
+ 
+ namespace ndn {
+ namespace scheduler {
+@@ -141,6 +142,7 @@
+   m_next173 = m_registry173->head;
+   m_registry173->head = this;
+   std::fprintf(stderr,"V204_SCHED\tCREATE\t%p\t%llu\n",static_cast<const void*>(m_registry173.get()),static_cast<unsigned long long>(m_generation173));
++  ns3::HcrafDomainTrace391("NDN_OWNER","CREATE",m_registry173.get(),this,m_generation173);
+ }
+ 
+ Scheduler::~Scheduler()
+@@ -191,6 +193,7 @@
+     static_cast<const void*>(m_registry173.get()), static_cast<unsigned long long>(m_generation173),
+     m_ownerKind173, m_queue.size(), int(bool(m_timerEvent)));
+   std::fprintf(stderr,"V204_SCHED\tDESTROY\t%p\t%llu\n",static_cast<const void*>(m_registry173.get()),static_cast<unsigned long long>(m_generation173));
++  ns3::HcrafDomainTrace391("NDN_OWNER","DESTROY",m_registry173.get(),this,m_generation173);
+ }
+ 
+ void
+@@ -205,6 +208,7 @@
+   m_ownerKind173 = kind;
+   m_owner173 = owner;
+   std::fprintf(stderr,"V204_SCHED\tBIND\t%p\t%llu\t%u\t%p\n",static_cast<const void*>(m_registry173.get()),static_cast<unsigned long long>(m_generation173),kind,owner);
++  ns3::HcrafDomainTrace391("NDN_OWNER","BIND",m_registry173.get(),owner,m_generation173,kind);
+ }
+ 
+ void
+@@ -330,6 +334,8 @@
+     static_cast<const void*>(m_registry173.get()),static_cast<unsigned long long>(m_generation173),
+     static_cast<unsigned long long>(event.ordinal204),static_cast<const void*>(&event),
+     static_cast<long long>(event.expireTime.time_since_epoch().count()),event.context);
++  ns3::HcrafDomainTrace391("NDN_EVENT",stage,m_registry173.get(),&event,m_generation173,event.ordinal204,
++    event.expireTime.time_since_epoch().count(),event.context);
+ }
+ 
+ EventId
+@@ -366,6 +372,8 @@
+     if (!m_timerEvent->IsExpired()) {
+       ns3::Simulator::Remove(*m_timerEvent);
+     }
++    ns3::HcrafDomainTrace391("NDN_TIMER","RESET_CANCEL",m_registry173.get(),m_timerEvent->PeekEventImpl(),m_generation173,
++      m_timerEvent->GetUid(),m_timerEvent->GetTs(),m_timerEvent->GetContext());
+     m_timerEvent.reset();
+   }
+   info->isExpired = true;
+@@ -392,6 +400,8 @@
+     if (!m_timerEvent->IsExpired()) {
+       ns3::Simulator::Remove(*m_timerEvent);
+     }
++    ns3::HcrafDomainTrace391("NDN_TIMER","RESET_CLEAR",m_registry173.get(),m_timerEvent->PeekEventImpl(),m_generation173,
++      m_timerEvent->GetUid(),m_timerEvent->GetTs(),m_timerEvent->GetContext());
+     m_timerEvent.reset();
+   }
+ }
+@@ -420,8 +430,14 @@
+ Scheduler::scheduleNext()
+ {
+   if (!m_queue.empty()) {
++    if (m_timerEvent) {
++      ns3::HcrafDomainTrace391("NDN_TIMER","REPLACE_OLD",m_registry173.get(),m_timerEvent->PeekEventImpl(),m_generation173,
++        m_timerEvent->GetUid(),m_timerEvent->GetTs(),m_timerEvent->GetContext());
++    }
+     m_timerEvent = ns3::Simulator::Schedule(ns3::NanoSeconds((*m_queue.begin())->expiresFromNow().count()),
+                                             &Scheduler::executeEvent, this);
++  ns3::HcrafDomainTrace391("NDN_TIMER","BIND",m_registry173.get(),m_timerEvent->PeekEventImpl(),m_generation173,
++      m_timerEvent->GetUid(),m_timerEvent->GetTs(),m_timerEvent->GetContext());
+   }
+ }
+ 
+@@ -430,6 +446,13 @@
+ {
+   m_isEventExecuting = true;
+ 
++  if (m_timerEvent) {
++    ns3::HcrafDomainTrace391("NDN_TIMER","RESET_EXECUTE",m_registry173.get(),m_timerEvent->PeekEventImpl(),
++      m_generation173,m_timerEvent->GetUid(),m_timerEvent->GetTs(),m_timerEvent->GetContext());
++  }
++  else {
++    ns3::HcrafDomainTrace391("NDN_TIMER","EXECUTE_WITHOUT_BOUND",m_registry173.get(),nullptr,m_generation173);
++  }
+   m_timerEvent.reset();
+   BOOST_SCOPE_EXIT(this_) {
+     this_->m_isEventExecuting = false;
+@@ -454,7 +477,10 @@
+       hcrafEvent204("CALL_RETURN", *info);
+     }
+     else {
+-      ns3::Simulator::ScheduleWithContext(info->context, ns3::Seconds(0), ns3::MakeEvent(info->callback));
++      auto* native391=ns3::MakeEvent(info->callback);
++      ns3::HcrafDomainTrace391("NDN_HANDOFF","LINK",m_registry173.get(),native391,m_generation173,
++        info->ordinal204,0,info->context);
++      ns3::Simulator::ScheduleWithContext(info->context, ns3::Seconds(0), native391);
+       hcrafEvent204("HANDOFF", *info);
+     }
+   }
+--- a/src/ndnSIM/ndn-cxx/ndn-cxx/util/time.cpp
++++ b/src/ndnSIM/ndn-cxx/ndn-cxx/util/time.cpp
+@@ -25,12 +25,16 @@
+ #include <boost/date_time/posix_time/posix_time.hpp>
+ #include <sstream>
+ #include <cstdio>
++#include "ns3/event-impl.h"
++#include <limits>
++#include <cstdlib>
+ 
+ namespace ndn {
+ namespace time {
+ 
+ static shared_ptr<CustomSystemClock> g_systemClock;
+ static shared_ptr<CustomSteadyClock> g_steadyClock;
++static uint64_t g_hcrafClockGeneration391=0;
+ 
+ // this function is declared in time-custom-clock.hpp
+ void
+@@ -39,6 +43,11 @@
+ {
+   g_systemClock = std::move(systemClock);
+   g_steadyClock = std::move(steadyClock);
++  if(ns3::HcrafNativeTraceEnabled390()){
++    if(g_hcrafClockGeneration391==std::numeric_limits<uint64_t>::max()) std::abort();
++    ++g_hcrafClockGeneration391;
++    ns3::HcrafDomainTrace391("CLOCK","BIND",g_steadyClock.get(),g_systemClock.get(),g_hcrafClockGeneration391);
++  }
+   std::fprintf(stderr, "V165_CLOCK,BIND,%p,%p\n", static_cast<const void*>(g_steadyClock.get()), static_cast<const void*>(g_systemClock.get()));
+ }
+ 
+@@ -49,10 +58,15 @@
+ {
+   if (g_systemClock == nullptr) {
+     // optimized default version
+-    return time_point(boost::chrono::system_clock::now().time_since_epoch());
++    const auto sampled391=time_point(boost::chrono::system_clock::now().time_since_epoch());
++    ns3::HcrafDomainTrace391("CLOCK","SYSTEM_DEFAULT",nullptr,nullptr,g_hcrafClockGeneration391,0,
++      duration_cast<nanoseconds>(sampled391.time_since_epoch()).count());
++    return sampled391;
+   }
+   else {
+     const auto now166 = g_systemClock->getNow();
++    ns3::HcrafDomainTrace391("CLOCK","SYSTEM_CUSTOM",g_systemClock.get(),nullptr,g_hcrafClockGeneration391,0,
++      duration_cast<nanoseconds>(now166.time_since_epoch()).count());
+     std::fprintf(stderr, "V166_CLOCK,SYSTEM,%p,%lld\n", static_cast<const void*>(g_systemClock.get()), static_cast<long long>(duration_cast<nanoseconds>(now166.time_since_epoch()).count()));
+     return now166;
+   }
+@@ -85,10 +99,15 @@
+ {
+   if (g_steadyClock == nullptr) {
+     // optimized default version
+-    return time_point(base_steady_clock::now().time_since_epoch());
++    const auto sampled391=time_point(base_steady_clock::now().time_since_epoch());
++    ns3::HcrafDomainTrace391("CLOCK","STEADY_DEFAULT",nullptr,nullptr,g_hcrafClockGeneration391,0,
++      duration_cast<nanoseconds>(sampled391.time_since_epoch()).count());
++    return sampled391;
+   }
+   else {
+     const auto now166 = g_steadyClock->getNow();
++    ns3::HcrafDomainTrace391("CLOCK","STEADY_CUSTOM",g_steadyClock.get(),nullptr,g_hcrafClockGeneration391,0,
++      duration_cast<nanoseconds>(now166.time_since_epoch()).count());
+     std::fprintf(stderr, "V166_CLOCK,STEADY,%p,%lld\n", static_cast<const void*>(g_steadyClock.get()), static_cast<long long>(duration_cast<nanoseconds>(now166.time_since_epoch()).count()));
+     return now166;
+   }
+@@ -99,10 +118,14 @@
+ {
+   if (g_steadyClock == nullptr) {
+     // optimized default version
++    ns3::HcrafDomainTrace391("CLOCK","WAIT_DEFAULT",nullptr,nullptr,g_hcrafClockGeneration391,0,
++      duration_cast<nanoseconds>(d).count(),duration_cast<nanoseconds>(d).count());
+     return d;
+   }
+   else {
+     const auto wait166 = g_steadyClock->toWaitDuration(d);
++    ns3::HcrafDomainTrace391("CLOCK","WAIT_CUSTOM",g_steadyClock.get(),nullptr,g_hcrafClockGeneration391,0,
++      duration_cast<nanoseconds>(d).count(),duration_cast<nanoseconds>(wait166).count());
+     std::fprintf(stderr, "V166_CLOCK,WAIT,%p,%lld,%lld\n", static_cast<const void*>(g_steadyClock.get()), static_cast<long long>(duration_cast<nanoseconds>(d).count()), static_cast<long long>(duration_cast<nanoseconds>(wait166).count()));
+     return wait166;
+   }
+--- a/src/ndnSIM/utils/ndn-time.cpp
++++ b/src/ndnSIM/utils/ndn-time.cpp
+@@ -20,6 +20,7 @@
+ #include "ndn-time.hpp"
+ 
+ #include "ns3/simulator.h"
++#include "ns3/event-impl.h"
+ 
+ namespace ns3 {
+ namespace ndn {
+@@ -29,6 +30,7 @@
+ CustomSystemClock::getNow() const
+ {
+   boost::chrono::nanoseconds ns(Simulator::Now().GetNanoSeconds());
++  ns3::HcrafDomainTrace391("CLOCK_ADAPTER","SYSTEM",this,nullptr,0,0,ns.count());
+   return system_clock::time_point(ns);
+ }
+ 
+@@ -51,6 +53,7 @@
+ CustomSteadyClock::getNow() const
+ {
+   boost::chrono::nanoseconds ns(Simulator::Now().GetNanoSeconds());
++  ns3::HcrafDomainTrace391("CLOCK_ADAPTER","STEADY",this,nullptr,0,0,ns.count());
+   return steady_clock::time_point(ns);
+ }
+ 
+--- a/src/network/model/channel-list.cc
++++ b/src/network/model/channel-list.cc
+@@ -16,6 +16,9 @@
+  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+  */
+ 
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
+ #include "ns3/simulator.h"
+ #include "ns3/object-vector.h"
+ #include "ns3/config.h"
+@@ -25,6 +28,13 @@
+ #include "channel.h"
+ 
+ namespace ns3 {
++// Private prospective fixture only. No new simulation events, clock or RNG calls.
++static unsigned hcrafG3WitnessGen = 0;
++static bool HcrafG3WitnessEnabled ()
++{
++  const char* p = std::getenv ("HCRAF_G3_TEARDOWN_FIXTURE");
++  return p && std::strcmp (p, "1") == 0;
++}
+ 
+ NS_LOG_COMPONENT_DEFINE ("ChannelList");
+ 
+@@ -133,7 +143,17 @@
+     {
+       ptr = CreateObject<ChannelListPriv> ();
+       Config::RegisterRootNamespaceObject (ptr);
+-      Simulator::ScheduleDestroy (&ChannelListPriv::Delete);
++      if (HcrafG3WitnessEnabled ())
++        {
++          ++hcrafG3WitnessGen;
++          const EventId id = Simulator::ScheduleDestroy (&ChannelListPriv::Delete);
++          std::fprintf (stderr, "G3W_OWNER\tREGISTER\tCHANNEL\t%u\t%p\n",
++                        hcrafG3WitnessGen, static_cast<void*>(id.PeekEventImpl ()));
++        }
++      else
++        {
++          Simulator::ScheduleDestroy (&ChannelListPriv::Delete);
++        }
+     }
+   return &ptr;
+ }
+@@ -142,8 +162,12 @@
+ ChannelListPriv::Delete (void)
+ {
+   NS_LOG_FUNCTION_NOARGS ();
++  if (HcrafG3WitnessEnabled ())
++    std::fprintf (stderr, "G3W_OWNER\tBEGIN\tCHANNEL\t%u\n", hcrafG3WitnessGen);
+   Config::UnregisterRootNamespaceObject (Get ());
+   (*DoGet ()) = 0;
++  if (HcrafG3WitnessEnabled ())
++    std::fprintf (stderr, "G3W_OWNER\tRETURN\tCHANNEL\t%u\n", hcrafG3WitnessGen);
+ }
+ 
+ ChannelListPriv::ChannelListPriv ()
+@@ -159,14 +183,23 @@
+ ChannelListPriv::DoDispose (void)
+ {
+   NS_LOG_FUNCTION (this);
++  unsigned witnessIndex = 0;
+   for (std::vector<Ptr<Channel> >::iterator i = m_channels.begin ();
+        i != m_channels.end (); i++)
+     {
+       Ptr<Channel> channel = *i;
++      if (HcrafG3WitnessEnabled ())
++        std::fprintf (stderr, "G3W_CHANNEL\tDISPOSE_CALL\t%u\t%u\n", hcrafG3WitnessGen, witnessIndex);
+       channel->Dispose ();
++      if (HcrafG3WitnessEnabled ())
++        std::fprintf (stderr, "G3W_CHANNEL\tDISPOSE_RETURN\t%u\t%u\n", hcrafG3WitnessGen, witnessIndex);
+       *i = 0;
++      ++witnessIndex;
+     }
+   m_channels.erase (m_channels.begin (), m_channels.end ());
++  if (HcrafG3WitnessEnabled ())
++    std::fprintf (stderr, "G3W_CHANNEL\tCLEAR\t%u\t%u\n",
++                  hcrafG3WitnessGen, static_cast<unsigned>(m_channels.size ()));
+   Object::DoDispose ();
+ }
+ 
+@@ -176,6 +209,9 @@
+   NS_LOG_FUNCTION (this << channel);
+   uint32_t index = m_channels.size ();
+   m_channels.push_back (channel);
++  if (HcrafG3WitnessEnabled ())
++    std::fprintf (stderr, "G3W_CHANNEL\tADD\t%u\t%u\n",
++                  hcrafG3WitnessGen, static_cast<unsigned>(index));
+   return index;
+ 
+ }
+--- a/src/network/model/node-list.cc
++++ b/src/network/model/node-list.cc
+@@ -20,6 +20,8 @@
+  */
+ 
+ #include <cstdio>
++#include <cstdlib>
++#include <cstring>
+ #include "ns3/simulator.h"
+ #include "ns3/object-vector.h"
+ #include "ns3/config.h"
+@@ -29,6 +31,13 @@
+ #include "node.h"
+ 
+ namespace ns3 {
++// Private prospective fixture only. No new simulation events, clock or RNG calls.
++static unsigned hcrafG3WitnessGen = 0;
++static bool HcrafG3WitnessEnabled ()
++{
++  const char* p = std::getenv ("HCRAF_G3_TEARDOWN_FIXTURE");
++  return p && std::strcmp (p, "1") == 0;
++}
+ 
+ NS_LOG_COMPONENT_DEFINE ("NodeList");
+ 
+@@ -136,7 +145,17 @@
+     {
+       ptr = CreateObject<NodeListPriv> ();
+       Config::RegisterRootNamespaceObject (ptr);
+-      Simulator::ScheduleDestroy (&NodeListPriv::Delete);
++      if (HcrafG3WitnessEnabled ())
++        {
++          ++hcrafG3WitnessGen;
++          const EventId id = Simulator::ScheduleDestroy (&NodeListPriv::Delete);
++          std::fprintf (stderr, "G3W_OWNER\tREGISTER\tNODE\t%u\t%p\n",
++                        hcrafG3WitnessGen, static_cast<void*>(id.PeekEventImpl ()));
++        }
++      else
++        {
++          Simulator::ScheduleDestroy (&NodeListPriv::Delete);
++        }
+     }
+   return &ptr;
+ }
+@@ -144,8 +163,12 @@
+ NodeListPriv::Delete (void)
+ {
+   NS_LOG_FUNCTION_NOARGS ();
++  if (HcrafG3WitnessEnabled ())
++    std::fprintf (stderr, "G3W_OWNER\tBEGIN\tNODE\t%u\n", hcrafG3WitnessGen);
+   Config::UnregisterRootNamespaceObject (Get ());
+   (*DoGet ()) = 0;
++  if (HcrafG3WitnessEnabled ())
++    std::fprintf (stderr, "G3W_OWNER\tRETURN\tNODE\t%u\n", hcrafG3WitnessGen);
+ }
+ 
+ 
+--- a/src/network/model/node.cc
++++ b/src/network/model/node.cc
+@@ -190,6 +190,8 @@
+ void 
+ Node::DoDispose ()
+ {
++  if (std::fprintf (stderr, "V163_MUTATOR_ENTRY,Node::DoDispose,%p\n", static_cast<const void*> (this)) < 0) std::abort ();
++  if (std::getenv ("HCRAF123_EPOCH") && std::fprintf (stderr, "V123_MUTATION,Node::DoDispose\n") < 0) std::abort ();
+   NS_LOG_FUNCTION (this);
+   m_deviceAdditionListeners.clear ();
+   m_handlers.clear ();
+--- a/src/point-to-point/model/point-to-point-channel.cc
++++ b/src/point-to-point/model/point-to-point-channel.cc
+@@ -31,6 +31,14 @@
+ 
+ NS_OBJECT_ENSURE_REGISTERED (PointToPointChannel);
+ 
++void
++PointToPointChannel::HcrafSetAttrDelay (Time value)
++{
++  if (std::fprintf (stderr, "V163_MUTATOR_ENTRY,PointToPointChannel::HcrafSetAttrDelay,%p\n", static_cast<const void*> (this)) < 0) std::abort ();
++  if (std::getenv ("HCRAF123_EPOCH") && std::fprintf (stderr, "V123_MUTATION,PointToPointChannel::HcrafSetAttrDelay\n") < 0) std::abort ();
++  m_delay = value;
++}
++
+ TypeId 
+ PointToPointChannel::GetTypeId (void)
+ {
+@@ -40,7 +48,8 @@
+     .AddConstructor<PointToPointChannel> ()
+     .AddAttribute ("Delay", "Propagation delay through the channel",
+                    TimeValue (Seconds (0)),
+-                   MakeTimeAccessor (&PointToPointChannel::m_delay),
++                   MakeTimeAccessor (&PointToPointChannel::HcrafSetAttrDelay,
++                                    &PointToPointChannel::GetDelay),
+                    MakeTimeChecker ())
+     .AddTraceSource ("TxRxPointToPoint",
+                      "Trace source indicating transmission of packet "
+--- a/src/point-to-point/model/point-to-point-channel.h
++++ b/src/point-to-point/model/point-to-point-channel.h
+@@ -146,6 +146,8 @@
+      Time duration, Time lastBitTime);
+                     
+ private:
++  // Prospective observation of Delay TypeId writes.
++  void HcrafSetAttrDelay (Time value);
+   /** Each point to point link has exactly two net devices. */
+   static const std::size_t N_DEVICES = 2;
+ 
+--- a/src/point-to-point/model/point-to-point-net-device.cc
++++ b/src/point-to-point/model/point-to-point-net-device.cc
+@@ -42,6 +42,62 @@
+ 
+ NS_OBJECT_ENSURE_REGISTERED (PointToPointNetDevice);
+ 
++void
++PointToPointNetDevice::HcrafSetAttrAddress (Mac48Address value)
++{
++  if (std::fprintf (stderr, "V163_MUTATOR_ENTRY,PointToPointNetDevice::HcrafSetAttrAddress,%p\n", static_cast<const void*> (this)) < 0) std::abort ();
++  if (std::getenv ("HCRAF123_EPOCH") && std::fprintf (stderr, "V123_MUTATION,PointToPointNetDevice::HcrafSetAttrAddress\n") < 0) std::abort ();
++  m_address = value;
++}
++
++Mac48Address
++PointToPointNetDevice::HcrafGetAttrAddress () const
++{
++  return m_address;
++}
++
++void
++PointToPointNetDevice::HcrafSetAttrDataRate (DataRate value)
++{
++  if (std::fprintf (stderr, "V163_MUTATOR_ENTRY,PointToPointNetDevice::HcrafSetAttrDataRate,%p\n", static_cast<const void*> (this)) < 0) std::abort ();
++  if (std::getenv ("HCRAF123_EPOCH") && std::fprintf (stderr, "V123_MUTATION,PointToPointNetDevice::HcrafSetAttrDataRate\n") < 0) std::abort ();
++  m_bps = value;
++}
++
++DataRate
++PointToPointNetDevice::HcrafGetAttrDataRate () const
++{
++  return m_bps;
++}
++
++void
++PointToPointNetDevice::HcrafSetAttrReceiveErrorModel (Ptr<ErrorModel> value)
++{
++  if (std::fprintf (stderr, "V163_MUTATOR_ENTRY,PointToPointNetDevice::HcrafSetAttrReceiveErrorModel,%p\n", static_cast<const void*> (this)) < 0) std::abort ();
++  if (std::getenv ("HCRAF123_EPOCH") && std::fprintf (stderr, "V123_MUTATION,PointToPointNetDevice::HcrafSetAttrReceiveErrorModel\n") < 0) std::abort ();
++  m_receiveErrorModel = value;
++}
++
++Ptr<ErrorModel>
++PointToPointNetDevice::HcrafGetAttrReceiveErrorModel () const
++{
++  return m_receiveErrorModel;
++}
++
++void
++PointToPointNetDevice::HcrafSetAttrInterframeGap (Time value)
++{
++  if (std::fprintf (stderr, "V163_MUTATOR_ENTRY,PointToPointNetDevice::HcrafSetAttrInterframeGap,%p\n", static_cast<const void*> (this)) < 0) std::abort ();
++  if (std::getenv ("HCRAF123_EPOCH") && std::fprintf (stderr, "V123_MUTATION,PointToPointNetDevice::HcrafSetAttrInterframeGap\n") < 0) std::abort ();
++  m_tInterframeGap = value;
++}
++
++Time
++PointToPointNetDevice::HcrafGetAttrInterframeGap () const
++{
++  return m_tInterframeGap;
++}
++
+ TypeId 
+ PointToPointNetDevice::GetTypeId (void)
+ {
+@@ -57,22 +113,26 @@
+     .AddAttribute ("Address", 
+                    "The MAC address of this device.",
+                    Mac48AddressValue (Mac48Address ("ff:ff:ff:ff:ff:ff")),
+-                   MakeMac48AddressAccessor (&PointToPointNetDevice::m_address),
++                   MakeMac48AddressAccessor (&PointToPointNetDevice::HcrafSetAttrAddress,
++                                    &PointToPointNetDevice::HcrafGetAttrAddress),
+                    MakeMac48AddressChecker ())
+     .AddAttribute ("DataRate", 
+                    "The default data rate for point to point links",
+                    DataRateValue (DataRate ("32768b/s")),
+-                   MakeDataRateAccessor (&PointToPointNetDevice::m_bps),
++                   MakeDataRateAccessor (&PointToPointNetDevice::HcrafSetAttrDataRate,
++                                    &PointToPointNetDevice::HcrafGetAttrDataRate),
+                    MakeDataRateChecker ())
+     .AddAttribute ("ReceiveErrorModel", 
+                    "The receiver error model used to simulate packet loss",
+                    PointerValue (),
+-                   MakePointerAccessor (&PointToPointNetDevice::m_receiveErrorModel),
++                   MakePointerAccessor (&PointToPointNetDevice::HcrafSetAttrReceiveErrorModel,
++                                    &PointToPointNetDevice::HcrafGetAttrReceiveErrorModel),
+                    MakePointerChecker<ErrorModel> ())
+     .AddAttribute ("InterframeGap", 
+                    "The time to wait between packet (frame) transmissions",
+                    TimeValue (Seconds (0.0)),
+-                   MakeTimeAccessor (&PointToPointNetDevice::m_tInterframeGap),
++                   MakeTimeAccessor (&PointToPointNetDevice::HcrafSetAttrInterframeGap,
++                                    &PointToPointNetDevice::HcrafGetAttrInterframeGap),
+                    MakeTimeChecker ())
+ 
+     //
+--- a/src/point-to-point/model/point-to-point-net-device.h
++++ b/src/point-to-point/model/point-to-point-net-device.h
+@@ -207,6 +207,16 @@
+ 
+ private:
+ 
++  // Prospective observation of TypeId writes previously bypassing setters.
++  void HcrafSetAttrAddress (Mac48Address value);
++  Mac48Address HcrafGetAttrAddress () const;
++  void HcrafSetAttrDataRate (DataRate value);
++  DataRate HcrafGetAttrDataRate () const;
++  void HcrafSetAttrReceiveErrorModel (Ptr<ErrorModel> value);
++  Ptr<ErrorModel> HcrafGetAttrReceiveErrorModel () const;
++  void HcrafSetAttrInterframeGap (Time value);
++  Time HcrafGetAttrInterframeGap () const;
++
+   /**
+    * \brief Assign operator
+    *
