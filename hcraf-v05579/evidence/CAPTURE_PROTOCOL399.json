@@ -1,0 +1,263 @@
+{
+  "background_sends": 0,
+  "budget_minutes": 150,
+  "case_timeout_seconds": 120,
+  "compiled_binary_from_old_runner_reused": false,
+  "constraints": {
+    "F3_ready": false,
+    "G3_accepted": false,
+    "GO_FREEZE": false,
+    "execution_authorized": false,
+    "official_dataset_rows": 0,
+    "publication_authorized": false,
+    "scientific_acceptance": false,
+    "training_ready": false
+  },
+  "decision_rule": "D_new=0 only after all 15 complete canonical semantic comparisons are EQUAL with independent scope and coverage. D_new=1 for complete authentic comparison with difference; incomplete required evidence remains UNKNOWN. No pointer ordinal, missing-event, or count-only equality. Raw differences retained. Fresh evidence does not retroactively certify historical Train84.",
+  "domain_plan_sha256": "849a39e5661ad0cf04e7d0d015d2617aacef16dddbe2f93cda937ed0e02feae4",
+  "domains": {
+    "boundary": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "existing exact frozen endpoint/containment",
+        "V390 lifetime/teardown",
+        "three isolated fixture proofs"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "full native cleanup and noninterference, distinct from host exit",
+      "required_evidence": "Snapshot exactly at 900ms, freeze-return and terminal known cleanup/containment, verify counters and no research/background.",
+      "stop_acceptance_rule": "Original 30-row and no-retry restrictions stay; no extra events for diagnostics within study."
+    },
+    "clock": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "V390 CLOCK_READ",
+        "V391 clock generation and adapter",
+        "core on/off fixture"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "clock read provenance and observer effects",
+      "required_evidence": "Bind clock generations, events and timestamps; capture read provenance and observer effect.",
+      "stop_acceptance_rule": "Exact context/time/window coverage."
+    },
+    "cs": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old native table/policy capture",
+        "same-build CS LRU/priority fixtures"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "scope disposition for inactive paths in actual Warmup, exact full lifecycle coverage",
+      "required_evidence": "Actual CS insert/refresh/erase/evict and policy state, positive fixtures if Warmup inactive.",
+      "stop_acceptance_rule": "Empty snapshot alone cannot establish active traffic coverage."
+    },
+    "dnl": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old DNL raw Name/Nonce/hash and exact source",
+        "same-build collision and DNL fixtures",
+        "V390/V391 timer links"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "complete owner-generation and timer cleanup, independent acceptance of exact per-entry-expiry substitute; no replacement of missing fields by zero",
+      "required_evidence": "Capture full Name-wire, nonce, hash/collision decision, queue position, owner generation and actual timer lifecycle. Explicit prospective treatment of native per-entry expiry unavailable based on verified source.",
+      "stop_acceptance_rule": "Expiry N/A only with independent technical justification and defined substitute; no silent drift."
+    },
+    "face": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "existing active mapping / generation / queue",
+        "physical attribute and node/channel teardown fixtures"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "complete channel/owner/in-flight lifecycle and active-window identity, no pointer-only proof",
+      "required_evidence": "Canonical endpoint/owner-generation map plus create/remove, state changes, tags/channel/in-flight evidence. Join face update to actual native state.",
+      "stop_acceptance_rule": "Complete nonreused stable IDs and exact lifecycle; local ordinal not proof."
+    },
+    "fib": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "existing FIB native state / replay",
+        "V391 connected/detached sink"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "prove full canonical owner/hop lifecycle incl indirect Face=0 mutation",
+      "required_evidence": "Canonical node and owner-generation map, actual route and hop-order replay, snapshot before/after, mutation sequence.",
+      "stop_acceptance_rule": "All relevant changes observed and replay against native snapshot."
+    },
+    "fib_child": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old batch child and retry witnesses",
+        "same-build RIB retry fixture",
+        "V391 sink"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "full child-to-mutator/terminal/proven inactive path semantics and failure/cancel coverage",
+      "required_evidence": "Join RIB batch-child-attempt to actual FIB mutator and terminal; exercise retry/fail/cancel in isolated fixture if absent in target scope.",
+      "stop_acceptance_rule": "Correlate exact IDs and record counts, not infer no work from missing lines."
+    },
+    "management": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old actual request/response trace",
+        "security fixture",
+        "V391 pending/scheduler/sink"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "strict replay/secure path absent in actual Warmup; 9 isolated cases same build do not prove study-wide coverage; independently adjudicate exact inactive-path and policy scope, no blanket waiver",
+      "required_evidence": "Actual inject/dispatch/handler/response/receive and provider-specific mutation/terminal join; secure authorization and anti-replay provenance; application/open/closed record generations.",
+      "stop_acceptance_rule": "No inferred terminal outcome for live notification, and no substituting response for receive."
+    },
+    "ns3_rng": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old native stream lifecycle",
+        "same-build ns3 owner fixture"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "all study stream/draw semantic ownership",
+      "required_evidence": "Bind declared streams/generation/draw counts to semantic owners and preserve seed/run settings.",
+      "stop_acceptance_rule": "Complete relevant scope coverage."
+    },
+    "observer": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "V390/V391 counters and seals",
+        "legacy projection receipt",
+        "cross-layer, teardown, physical fixtures"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "complete observer inventory and loss/nonmutation proof, not just matching marker count",
+      "required_evidence": "Complete sequence/source/thread provenance, expected observer inventory, zero lost/extra records and nonmutation evidence plus isolated controls.",
+      "stop_acceptance_rule": "Any loss or missing provider => UNKNOWN, no inference from a count alone."
+    },
+    "pending": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "V391 pending owner/record/timer/callback",
+        "V390 native handoff",
+        "legacy duplicate join"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "complete semantic owners and terminal callbacks",
+      "required_evidence": "Observe APP/FORWARDER ownership, record id/generation and every terminal callback/cancellation.",
+      "stop_acceptance_rule": "No orphan/reused records; retained live state explicitly accounted."
+    },
+    "pit": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old raw PIT request and nonce origin",
+        "V391 central observation and pending"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "prove entire record generation/duplicate decision lifecycle; only the allowed controller signer nonce map, no arbitrary normalization",
+      "required_evidence": "Complete PIT generations, insert/update/erase, in/out records, expiry, strategy and duplicate decisions. Join nonce to exact request and origin.",
+      "stop_acceptance_rule": "Full identity and collision partition preserved; no raw nonce deletion."
+    },
+    "rib": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old RIB snapshot / native owner replay",
+        "RIB-FIB and remove-retry fixtures",
+        "V391 sink"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "complete native batch/origin/expiry/cancel ownership; establish source-bound inactivity rather than infer absence",
+      "required_evidence": "Trace owner generations, queued batches/children/origins, expiry, cancellation and terminal states. Separate positive and negative RIB fixtures outside frozen Warmup.",
+      "stop_acceptance_rule": "Explicit evidence of inactivity if zero; only if prospectively approved, non-exercised paths qualified via separate fixtures, not declared verified in Warmup."
+    },
+    "rng": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "old nonsecure draw and secure source signals",
+        "same-build security fixture"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "all native engine/secure entropy source coverage and A provenance",
+      "required_evidence": "Observe every native engine/draw origin, secure-call provenance and downstream outcomes without secrets.",
+      "stop_acceptance_rule": "Reproduce B engine draws; no claim natural A determinism or all secure-path coverage from missing markers."
+    },
+    "scheduler": {
+      "complete_domain_verifier_approved": false,
+      "full_coverage_proved": false,
+      "historical_status": "UNKNOWN",
+      "planned_evidence_channels": [
+        "V390 native event generation/context",
+        "V391 NDN timer/handoff",
+        "cross-layer and teardown fixtures"
+      ],
+      "prospective_status": "NOT_EXECUTED",
+      "remaining_semantic_gap": "complete semantic source/context for all events; no inference from local ordinals",
+      "required_evidence": "Bind event UID/semantic owner and context to enqueue/dequeue/cancel/migrate/destroy and ordered snapshot.",
+      "stop_acceptance_rule": "Complete queue and event lifetime evidence; no extra events introduced by observer."
+    }
+  },
+  "fixed_fixture_invocations": 13,
+  "fixed_fixture_programs": 11,
+  "frozen_rows": 30,
+  "frozen_schedule_sha256": "d8a92d8405707fe1ae73d17064c575218c886775dae256bcc2aae5022e34f857",
+  "grace_seconds": 10,
+  "historical_scope": {
+    "D_new_historical_unknown_pairs": 15,
+    "no_retroactive_acceptance": true,
+    "open_historical_domain_cells": 225,
+    "train84_quarantine_unchanged": true
+  },
+  "new_isolated_fixture_files": 3,
+  "new_native_provider_source_sha256": "e7d5151709e2e68d8c3ac2885a511022b10a425eb8c7d1b5920e3ddf7f29b344",
+  "new_observer_both_arms": "1",
+  "no_new_secret": true,
+  "no_retry": true,
+  "no_train84_rerun": true,
+  "old_provider_source_files": 4023,
+  "original_protocol_sha256": "6f4873e7fa52ed66554310d971a2fb5f822c704e86087b1e484a4e03deaa7768",
+  "pairs": 15,
+  "previous_build_artifact_sha256": "de21672884b3a04570a6149cec75f976c8e7692a527a03baa64fec5bd11c7ffc",
+  "previous_build_run": 53283243673,
+  "previous_run_compile_receipt_sha256": "a8385ddf52636373c4d07510f614f21edb812a6c311cfaa5814b9dcc48884e1a",
+  "raw_first_encrypted_original": true,
+  "required_fresh_roles": [
+    "independent_scope_review",
+    "environment_review",
+    "pi_confirmation_authorization"
+  ],
+  "research_sends": 0,
+  "review_boundary": "Capture-only methodological scope; cannot authorize scientific acceptance. The original full observer coverage, semantic owner identity, inactive-path scope, nonce / DNL dispositions and transfer to Train84 remain independent requirements. Do not claim a complete G3 verifier registry. Do not dispatch until exact code, scope, and newly authenticated 3-role signed permit are reviewed.",
+  "same_build": true,
+  "same_session_abi": true,
+  "semantic_review_after_capture": true,
+  "status": "DRAFT_PROSPECTIVE_CAPTURE_SCOPE_REQUIRES_FRESH_REVIEW_NOT_SCIENTIFIC_ACCEPTANCE",
+  "stop_on_execution_or_capture_defect": true,
+  "total_source_files_after_fixture_addition": 4026,
+  "version": "0.55.79",
+  "warmup_stop_ns": 900000000
+}
